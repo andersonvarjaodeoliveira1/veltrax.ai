@@ -3,7 +3,11 @@
 // Quem chama é só o servidor do ClipGringa. Cada pedido vem assinado (Ed25519); a chave pública fica publicada
 // pelo próprio servidor do ClipGringa, então não existe segredo compartilhado para guardar ou vazar.
 // A resposta diz apenas, para os e-mails pedidos, se a assinatura está ativa (regra em public.clipgringa_acesso,
-// a mesma do login da extensão) e o motivo quando não está. Não grava nada.
+// a mesma do login da extensão) e o motivo quando não está.
+//
+// Também anota em public.clipgringa_vistos quais e-mails o ClipGringa conferiu, para o dono saber quem já pediu o link
+// de entrada e quem já tem conta: o pedido de link confere 1 e-mail por chamada; a varredura de 30 em 30 minutos confere
+// de uma vez todas as contas que entraram como assinante. A anotação nunca atrasa nem derruba a resposta.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -80,6 +84,13 @@ Deno.serve(async (req: Request) => {
   if (error) {
     console.error("clipgringa_acesso_lote falhou:", error.message);
     return json({ ok: false, erro: "consulta" }, 500);
+  }
+  try {
+    // Chamada com mais de um e-mail é a varredura (contas que já existem); com um só, é pedido de link de entrada.
+    const { error: noteError } = await supabase.rpc("clipgringa_registrar_vistos", { p_emails: emails, p_varredura: emails.length > 1 });
+    if (noteError) console.error("clipgringa_registrar_vistos falhou:", noteError.message);
+  } catch (err) {
+    console.error("clipgringa_registrar_vistos falhou:", err instanceof Error ? err.message : String(err));
   }
   return json({ ok: true, resultados: data ?? {} });
 });
