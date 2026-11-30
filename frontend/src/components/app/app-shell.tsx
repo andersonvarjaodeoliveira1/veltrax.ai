@@ -14,6 +14,7 @@ import { ExtensionUpdateNotice } from "@/components/app/extension-update-notice"
 import { ConnectionStatus } from "@/components/app/connection-status";
 import { AccountAiSetup } from "@/components/app/account-ai-setup";
 import { SetupTutorial } from "@/components/app/setup-tutorial";
+import { SuggestionPopup } from "@/components/app/suggestion-popup";
 import { FlowResumePrompt } from "@/components/app/flow-resume-prompt";
 import { RobotNotice } from "@/components/app/robot-notice";
 import { SecurityWatch } from "@/components/app/security-watch";
@@ -216,6 +217,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {user ? <ExtensionUpdateNotice /> : null}
         {user && !admin ? <ConnectionStatus /> : null}
         {user ? <SetupTutorial enabled={!admin} /> : null}
+        {user ? <SuggestionPopup enabled waitTutorial={!admin} email={user.email ?? ""} /> : null}
         {user ? <AccountAiSetup enabled={!admin} /> : null}
         {user ? <FlowResumePrompt enabled={!admin} /> : null}
         {children}
