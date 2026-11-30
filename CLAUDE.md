@@ -235,6 +235,15 @@ O sistema é privado: nenhum robô ou assistente de IA pode ler as telas. Camada
 Limite conhecido: um assistente que roda dentro do Chrome da própria pessoa (extensão que lê a tela ou tira print) usa
 o navegador e a sessão dela e não tem como ser distinguido com certeza.
 
+## Popup de sugestões (WhatsApp do dono)
+
+Pedido do dono em 30/11: `components/app/suggestion-popup.tsx` (montado no `app-shell`, para todos os usuários) abre sozinho
+12 s depois de a pessoa entrar, com dois campos ("O que podemos melhorar?" e "Alguma coisa está com problema?"). O botão
+"Enviar pelo WhatsApp" é um link `wa.me/5511913142143` com o texto pronto (`lib/suggestion.ts`); nada é gravado no servidor.
+Volta em 7 dias depois de "Agora não" e em 15 dias depois de enviar (`localStorage` `cg-sugestao-ate`). Espera o tutorial da
+conta nova e não abre por cima de outra janela. O evento `cg-abrir-sugestao` abre na hora. Nos testes e2e a abertura
+automática fica desligada por `NEXT_PUBLIC_SUGGESTION_POPUP=off` (`playwright.config.ts`).
+
 ## Creator (affiliate) program
 
 Creators apply at `/settings/creator-program` (public pitch page: `/affiliate`).

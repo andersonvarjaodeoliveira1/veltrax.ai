@@ -83,6 +83,8 @@ export default defineConfig({
         BACKEND_INTERNAL_URL: backendBaseUrl,
         BACKEND_AUTH_SECRET: backendAuthSecret,
         NEXT_PUBLIC_SELF_HOST: "true",
+        // O popup de sugestões abre sozinho depois de alguns segundos e cobriria as telas dos outros testes.
+        NEXT_PUBLIC_SUGGESTION_POPUP: "off",
         BETTER_AUTH_SECRET:
           process.env.BETTER_AUTH_SECRET ?? "clipgringa_better_auth_test_secret",
       },
