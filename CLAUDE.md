@@ -185,6 +185,8 @@ assinante ativo perde o prazo no pedido de link e passa a seguir a assinatura (g
   vai assinado com Ed25519: a chave privada é gerada aqui e fica criptografada em `app_settings`
   (`GT_MEMBER_SIGNING_KEY`); a pública sai em `GET /access/public-key`. Não há segredo compartilhado.
   `MEMBER_CHECK_URL=off` desliga (instalação própria).
+  A função também anota em `public.clipgringa_vistos` (na base) os e-mails conferidos: chamada com 1 e-mail é pedido de
+  link de entrada, chamada com vários é a varredura (contas que já existem). É por aí que o dono vê quem já entrou.
 - **Perda de acesso:** a cada pedido de link e a cada 30 min (`sweep_forever`, no processo da API) as contas de
   `member_access` são conferidas; assinatura inativa (cancelou, reembolso, venceu) encerra as sessões e revoga as chaves.
   Só vale para quem entrou como assinante: nunca administrador, convidado ou cadastro liberado. O Admin (aba Cadastros)
