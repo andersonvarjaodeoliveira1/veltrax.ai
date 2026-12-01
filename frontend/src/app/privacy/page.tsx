@@ -217,6 +217,22 @@ export default function PrivacyPolicyPage() {
             </p>
           </Section>
 
+          <Section title="YouTube Data">
+            <p>
+              The format radar uses YouTube API Services to find public short videos. For each
+              video it stores only public information that YouTube returns: the title, the channel
+              name, the thumbnail address, the publication date, the duration and the public view,
+              like, comment and subscriber counts. It does not download videos, does not ask for
+              access to your YouTube or Google account and collects no personal data about
+              viewers. This information is refreshed daily and deleted within 30 days. By using the
+              radar you agree to be bound by the{" "}
+              <a className="text-foreground underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a>;
+              the{" "}
+              <a className="text-foreground underline" href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a>{" "}
+              explains how Google handles data.
+            </p>
+          </Section>
+
           <Section title="Facebook Pages and Meta Data">
             <p>
               If you choose to connect a Facebook Page, you sign in with Facebook and Meta shares

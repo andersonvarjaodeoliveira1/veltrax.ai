@@ -127,6 +127,21 @@ export function PrivacyPortuguese({ contactEmail }: { contactEmail: string }) {
         </p>
       </Section>
 
+      <Section title="Dados do YouTube">
+        <p>
+          O radar de formatos usa os Serviços de API do YouTube para encontrar vídeos curtos públicos. De cada vídeo
+          ele guarda só as informações públicas que o YouTube devolve: o título, o nome do canal, o endereço da
+          miniatura, a data de publicação, a duração e os números públicos de visualizações, curtidas, comentários e
+          inscritos. Ele não baixa vídeos, não pede acesso à sua conta do YouTube ou do Google e não coleta dados
+          pessoais de quem assistiu. Essas informações são atualizadas todo dia e apagadas em até 30 dias. Ao usar o
+          radar, você concorda com os{" "}
+          <a className="text-foreground underline" href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">Termos de Serviço do YouTube</a>;
+          a{" "}
+          <a className="text-foreground underline" href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Política de Privacidade do Google</a>{" "}
+          explica como o Google trata os dados.
+        </p>
+      </Section>
+
       <Section title="Páginas do Facebook e dados da Meta">
         <p>
           Se você decidir conectar uma Página do Facebook, você entra com o Facebook e a Meta compartilha conosco o

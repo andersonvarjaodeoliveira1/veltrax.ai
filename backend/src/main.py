@@ -107,6 +107,9 @@ def create_app(
             from .member_access import sweep_forever as member_sweep_forever
 
             member_sweeper = asyncio.create_task(member_sweep_forever(AsyncSessionLocal))
+            from .format_radar import sweep_forever as radar_sweep_forever
+
+            radar_sweeper = asyncio.create_task(radar_sweep_forever(AsyncSessionLocal))
             # Confere, com a chave do servidor, se a transcrição e os cortes com chave própria funcionam de verdade.
             selftest = None
             if (os.getenv("KEY_SELFTEST") or "true").strip().lower() not in ("false", "0", "off"):
@@ -117,6 +120,7 @@ def create_app(
             if selftest:
                 selftest.cancel()
             member_sweeper.cancel()
+            radar_sweeper.cancel()
             sweeper.cancel()
             alerter.cancel()
             adlib_renewer.cancel()
@@ -312,6 +316,12 @@ def create_app(
         app.include_router(clipspy_router)
     except Exception:  # pragma: no cover
         logging.getLogger(__name__).exception("ClipSpy (beta) disabled")
+    try:  # BETA, isolated: Radar de formatos (API oficial do YouTube)
+        from .api.routes.radar import router as radar_router
+
+        app.include_router(radar_router)
+    except Exception:  # pragma: no cover
+        logging.getLogger(__name__).exception("Radar de formatos (beta) disabled")
     try:  # BETA, isolated: gerar imagens e cenas dentro da Clonagem
         from .api.routes.clone_render import router as clone_render_router
 

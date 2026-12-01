@@ -284,6 +284,31 @@ O laço `renew_forever` roda no processo da API (lifespan). `GET /clipspy/status
 na hora. A Meta não tem refresh token: senha trocada ou acesso revogado pedem um token
 novo, e o servidor avisa por e-mail (mesmos destinatários dos alertas de segurança).
 
+## Radar de formatos (YouTube Shorts de canais pequenos que estouraram)
+
+Pedido do dono em 01/12: achar todo dia os vídeos curtos que estão viralizando em contas pequenas, por nicho.
+`backend/src/format_radar.py` usa só a API oficial de dados do YouTube (`search` com `videoDuration=short` e
+`order=viewCount` nos últimos 7 dias, depois `videos` e `channels`); nada é raspado e nenhum vídeo é baixado.
+TikTok e Instagram ficaram de fora porque não têm API oficial para isso.
+
+- **Nota de destaque:** visualizações ÷ inscritos do canal. Entra o vídeo de até 180 s, com 10 mil visualizações ou
+  mais, de canal com até 50 mil inscritos e nota 2 ou mais (`RADAR_MAX_SECONDS`, `RADAR_MIN_VIEWS`,
+  `RADAR_MAX_SUBSCRIBERS`, `RADAR_MIN_RATIO`). Canal que esconde os inscritos fica de fora.
+- **Dados:** `radar_niches` (nome, termo, idioma, país; 6 nichos de partida, até 30), `radar_finds` (compartilhados,
+  não por conta) e `radar_state` (uma linha: público e última varredura). As regras da API do YouTube pedem no máximo
+  30 dias de guarda: o que não reaparece é apagado em `RADAR_KEEP_DAYS` (14).
+- **Varredura:** `sweep_forever` no processo da API, uma vez a cada 20 h, só com chave configurada. Cada nicho gasta
+  102 das 10.000 unidades diárias. Erro de cota ou de chave para a varredura e fica em `radar_state.last_error`
+  (só o administrador vê, já em português). A chave é a `YOUTUBE_DATA_API_KEY` do Admin (ou a `GOOGLE_API_KEY`) e
+  nunca aparece em tela, erro ou registro.
+- **Rotas** (`api/routes/radar.py`): `GET /radar/status`, `GET /radar/finds`, e só para administrador
+  `POST /radar/sweep` (no máximo a cada 10 min), `POST|DELETE /radar/niches`, `POST /radar/audience`.
+- **Quem vê:** só o administrador até ele escolher "Todos os membros" na própria tela (`/radar`,
+  `components/app/format-radar.tsx`). O item do menu do membro aparece quando `radarAllowed()` diz que sim
+  (lembrado 30 min em `sessionStorage`). "Guardar no ClipSpy" (administrador) manda o achado para a biblioteca de
+  referências, de onde segue para a modelagem.
+- A política de privacidade tem a seção "Dados do YouTube" (PT e EN), exigida pelos termos da API.
+
 ## Environment Variables
 
 Required in `.env` (root) or `backend/.env`:

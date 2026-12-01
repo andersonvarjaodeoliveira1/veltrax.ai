@@ -5,7 +5,7 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight, Coins, CornerDownLeft, Download, Film, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow,
+  ArrowRight, Coins, CornerDownLeft, Download, Film, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow,
 } from "lucide-react";
 import { toast } from "sonner";
 import { TestBanner } from "@/components/app/test-banner";
@@ -22,6 +22,7 @@ import { signOut, useSession } from "@/lib/auth-client";
 import { useBillingSummary } from "@/hooks/use-billing-summary";
 import { useTokenBalance } from "@/hooks/use-token-balance";
 import { useFlowConnection } from "@/hooks/use-flow-connection";
+import { radarAllowed } from "@/lib/radar";
 import { ADMIN_WHATSAPP_URL } from "@/lib/token-balance";
 import { formatBillingPlanName } from "@/lib/billing-plans";
 import { getUpgradeState } from "@/components/billing/upgrade-prompt";
@@ -59,6 +60,9 @@ const NAV: NavItem[] = [
   { href: ADMIN_WHATSAPP_URL, label: "Mais tokens", icon: Coins, match: () => false, external: true },
   { href: PLAN_WHATSAPP_URL, label: "Assinar um plano", icon: MessageCircle, match: () => false, external: true },
 ];
+
+// O radar entra no menu do membro logo depois de "Juntar vídeos".
+const RADAR_AFTER = NAV.findIndex((item) => item.href === "/juntar-videos") + 1;
 
 function initials(name?: string | null, email?: string | null) {
   const source = name?.trim() || email || "?";
@@ -112,12 +116,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // loaded — otherwise the page remounts and re-runs its initial fetches.
   const user = session?.user;
   const admin = Boolean((user as { is_admin?: boolean } | undefined)?.is_admin);
-  const items = admin ? [
+  // Radar de formatos: o administrador sempre vê; o membro, só depois que o administrador libera.
+  const [radarOpen, setRadarOpen] = useState(false);
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId || admin) return;
+    let alive = true;
+    void radarAllowed().then((ok) => { if (alive) setRadarOpen(ok); });
+    return () => { alive = false; };
+  }, [userId, admin]);
+  const radarItem: NavItem = { href: "/radar", label: "Radar de formatos", sub: "Vídeos curtos em alta", icon: Radar, badge: "BETA", match: (p: string) => p.startsWith("/radar") };
+  const memberItems = radarOpen ? [...NAV.slice(0, RADAR_AFTER), radarItem, ...NAV.slice(RADAR_AFTER)] : NAV;
+  const items: NavItem[] = admin ? [
     ...NAV,
+    { ...radarItem, group: "Administração" },
     { href: "/clipspy", label: "ClipSpy", sub: "Radar de vencedores", group: "Administração", icon: Search, badge: "BETA", match: (p: string) => p.startsWith("/clipspy") },
     { href: "/facebook", label: "Facebook", icon: Megaphone, badge: "EM CONSTRUÇÃO", match: (p: string) => p.startsWith("/facebook") },
     { href: "/admin", label: "Admin", group: "Administração", icon: Shield, match: (p: string) => p.startsWith("/admin") },
-  ] : NAV;
+  ] : memberItems;
 
   return (
     <div data-app-shell={user ? "" : undefined} className={cn(user && "flex min-h-dvh bg-canvas")}>
