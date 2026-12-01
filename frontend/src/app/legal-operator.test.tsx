@@ -21,7 +21,7 @@ describe("empresa que opera o serviço nos textos legais", () => {
   });
 
   it.each([
-    ["política de privacidade", PrivacyPage, "Política de Privacidade", "Privacy Policy", 13],
+    ["política de privacidade", PrivacyPage, "Política de Privacidade", "Privacy Policy", 14],
     ["termos de serviço", TermsPage, "Termos de Serviço", "Terms of Service", 12],
   ])("%s abre em português e traz o inglês abaixo, com as mesmas seções", (_name, Page, pt, en, sections) => {
     const { container } = render(<Page />);
