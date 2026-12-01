@@ -87,6 +87,11 @@ async def test_erro_da_api_vira_mensagem_sem_a_chave():
     with pytest.raises(radar.RadarError) as error:
         await radar.search_niche(youtube([], [], fail="accessNotConfigured"), "chave-secreta", {"query": "gta 6"}, NOW)
     assert "YouTube Data API v3" in str(error.value)
+    with pytest.raises(radar.RadarError) as error:
+        await radar.search_niche(youtube([], [], fail="CREDENTIALS_MISSING"), "chave-secreta", {"query": "gta 6"}, NOW)
+    assert "Chave da API de dados do YouTube" in str(error.value)
+
+    assert "YouTube Data API v3" in str(error.value)
 
 
 @pytest.fixture()
