@@ -36,6 +36,8 @@ SWEEP_EVERY = timedelta(hours=int(os.getenv("RADAR_SWEEP_HOURS", "20")))
 CHECK_SECONDS = 30 * 60
 AUDIENCES = ("admin", "members")
 
+WRONG_KEY = ("O YouTube não aceitou a chave que está no servidor (a chave do Gemini não serve para o YouTube). Crie uma chave da "
+             "YouTube Data API v3 no Google Cloud e cole em Admin, Configurações, no campo Chave da API de dados do YouTube.")
 # Motivos de recusa do Google que o administrador resolve, em português.
 REASONS = {
     "quotaExceeded": "A cota diária da API do YouTube acabou. O radar volta a atualizar amanhã.",
@@ -44,6 +46,9 @@ REASONS = {
     "badRequest": "A chave da API do YouTube não é válida. Confira a chave em Admin, Configurações.",
     "accessNotConfigured": "A API de dados do YouTube (YouTube Data API v3) não está ativada no projeto do Google Cloud dessa chave. Ative a API no projeto e atualize de novo.",
     "API_KEY_SERVICE_BLOCKED": "A chave do Google não tem permissão para a API de dados do YouTube. Libere a YouTube Data API v3 nas restrições da chave.",
+    # A chave do Gemini (Admin, "Chave do Google") não é aceita pelo YouTube: precisa de uma chave própria da API de dados.
+    "CREDENTIALS_MISSING": WRONG_KEY,
+    "UNAUTHENTICATED": WRONG_KEY,
     "forbidden": "O Google recusou a chave para a API de dados do YouTube. Confira as restrições da chave no Google Cloud.",
 }
 
