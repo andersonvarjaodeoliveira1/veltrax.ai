@@ -234,6 +234,13 @@ O sistema é privado: nenhum robô ou assistente de IA pode ler as telas. Camada
   se declara no User-Agent continua recusado pedido a pedido, sem bloquear o IP. Admin, Atividade lista, bloqueia na
   mão e libera (`components/admin/blocked-addresses.tsx`, `/api/admin/ip-blocks`); o servidor não deixa o
   administrador bloquear o próprio endereço.
+- **Quem estava naquele endereço** (pedido do dono em 03/12): a cada sessão aberta o site grava o IP da conta em
+  `account_ips` (`recordAccountIp`, gancho `session.create.after` do Better Auth). `ip_blocks.linked_accounts` junta
+  esse histórico com as sessões abertas. Quando a isca bloqueia um endereço: até `IP_BLOCK_MAX_ACCOUNTS` (3) contas
+  ligadas são bloqueadas junto (`security_alerts.block_account`, sessões encerradas) e o e-mail de alerta traz os
+  e-mails delas; acima disso (endereço dividido por muita gente) nenhuma conta é bloqueada sozinha, e o Admin decide.
+  Se um administrador usa o endereço, o endereço não é bloqueado (alerta `ip_admin`). O Admin lista as contas de cada
+  endereço com "Bloquear conta" e "Liberar conta" (`/api/admin/account-block` → `POST|DELETE /security/block/{id}`).
 - **Bloqueio de conta vale no servidor** (`security_alerts.close_sessions` + `isAccountBlocked` no gancho de sessão do
   Better Auth): as sessões caem e a conta não entra de novo até o administrador liberar (`DELETE /security/block/{id}`).
   Administrador nunca é bloqueado.

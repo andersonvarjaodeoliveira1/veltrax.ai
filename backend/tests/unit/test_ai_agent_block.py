@@ -84,7 +84,7 @@ async def test_robo_sem_conta_vira_alerta_para_o_administrador(site):
     refused = await site.post("/security/visit", json={"kind": "ai_visit", "ip": "203.0.113.9", "page": "/sign-in"})
     assert refused.status_code == 401  # só o site avisa
     ok = await site.post("/security/visit", json={"kind": "ai_visit", "ip": "203.0.113.9", "page": "/sign-in?x=1", "detail": "ChatGPT-User/1.0"}, headers=signed("site"))
-    assert ok.json() == {"ok": True, "blocked": False}
+    assert ok.json() == {"ok": True, "blocked": False, "accounts_blocked": 0}
     event = security_alerts.buffer.events[-1]
     assert (event["kind"], event["who"]) == ("ai_visit", "203.0.113.9") and "?x=1" not in event["detail"]
     assert (await site.post("/security/visit", json={"kind": "blocked", "ip": "x"}, headers=signed("site"))).status_code == 400

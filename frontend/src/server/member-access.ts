@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { clientIp } from "@/lib/ip-block";
 import { fetchBackend } from "@/server/backend-api";
 
 /**
@@ -53,6 +54,22 @@ export async function setMemberExempt(userId: string, exempt: boolean): Promise<
   // Deixou de manter e a assinatura não está ativa: a pessoa não fica com sessão aberta.
   if (changed > 0 && !exempt && (await isMemberInactive(userId))) await prisma.$executeRaw`DELETE FROM session WHERE "userId" = ${userId}`.catch(() => undefined);
   return changed > 0;
+}
+
+/**
+ * Guarda de que endereço de internet a conta entrou (uma linha por conta e endereço). É por aí que o administrador
+ * fica sabendo quais contas usaram um endereço que caiu na isca dos robôs. Falha aqui nunca impede a entrada.
+ */
+export async function recordAccountIp(userId: string, ipAddress: string | null | undefined): Promise<void> {
+  const ip = clientIp({ get: (name) => (name === "x-forwarded-for" ? ipAddress ?? null : null) });
+  if (!userId || !ip) return;
+  try {
+    await prisma.$executeRaw`
+      INSERT INTO account_ips (user_id, ip) VALUES (${userId}, ${ip})
+      ON CONFLICT (user_id, ip) DO UPDATE SET hits = account_ips.hits + 1, last_at = NOW()`;
+  } catch {
+    // Banco sem a tabela (instalação antiga): segue sem o histórico.
+  }
 }
 
 /**
