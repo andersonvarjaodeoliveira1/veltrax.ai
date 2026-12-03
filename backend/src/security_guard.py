@@ -44,6 +44,8 @@ class Guard:
         self.hits: dict[str, deque[float]] = defaultdict(deque)
         self.strikes: dict[str, deque[float]] = defaultdict(deque)
         self.banned: dict[str, float] = {}
+        # Endereços bloqueados pela isca dos robôs (carregados do banco por `ip_blocks`).
+        self.blocked_ips: set[str] = set()
 
     def client_ip(self, request) -> str:
         forwarded = request.headers.get("x-forwarded-for", "")
@@ -63,12 +65,14 @@ class Guard:
             dq.popleft()
 
     def check(self, request, now: float | None = None) -> str | None:
-        """Devolve o motivo do bloqueio ('scanner', 'probe', 'banned', 'rate') ou None."""
+        """Devolve o motivo do bloqueio ('ip_blocked', 'scanner', 'probe', 'banned', 'rate', 'ai_visit') ou None."""
         now = time.monotonic() if now is None else now
         path = request.url.path
         if path in _EXEMPT:
             return None
         ip = self.client_ip(request)
+        if ip in self.blocked_ips:
+            return "ip_blocked"
         if ip in self.banned:
             if now < self.banned[ip]:
                 return "banned"
@@ -129,6 +133,10 @@ async def security_middleware(request, call_next):
         _last_sweep = now
         guard.sweep(now)
     reason = guard.check(request, now)
+    if reason == "ip_blocked":
+        from .ip_blocks import MESSAGE
+
+        return JSONResponse({"detail": MESSAGE, "code": "ip_blocked"}, status_code=403, headers={"Cache-Control": "no-store"})
     if reason:
         if reason != "banned":
             from .security_alerts import buffer

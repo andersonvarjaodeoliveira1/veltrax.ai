@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { aiReason, guardToken } from "@/lib/ai-agents";
+import { BLOCKED_IP_MESSAGE, blockedIpPage, blockedIps, clientIp } from "@/lib/ip-block";
 import { exceedsUploadLimit } from "@/lib/upload-limit";
 
 const PUBLIC_FILE = /\.(.*)$/;
@@ -50,7 +51,7 @@ export function isLegalProbe(pathname: string, userAgent: string | null): boolea
 }
 
 // Rastro mínimo no log do site: só o caminho, o método e o agente. Nada de endereço, cookie ou conta.
-function note(kind: "recusado" | "legal", request: NextRequest) {
+function note(kind: "recusado" | "legal" | "bloqueado", request: NextRequest) {
   console.warn(JSON.stringify({
     guard: kind, method: request.method, path: request.nextUrl.pathname.slice(0, 80),
     ua: (request.headers.get("user-agent") ?? "").slice(0, 140),
@@ -58,6 +59,24 @@ function note(kind: "recusado" | "legal", request: NextRequest) {
 }
 
 const AGENT_LOG_PATH = "/api/security/agente";
+
+// O bloqueio por endereço não vale para os textos legais nem para os avisos de pagamento (Stripe e RevenueCat),
+// que chegam de servidores e são conferidos pela assinatura deles.
+const IP_BLOCK_EXEMPT = /^\/api\/billing\/(?:webhook|revenuecat-webhook)(?:\/|$)/;
+
+/** Endereço bloqueado pela isca dos robôs: nenhuma tela abre, só o aviso para falar com o administrador. */
+async function blockedByIp(request: NextRequest): Promise<NextResponse | null> {
+  const { pathname } = request.nextUrl;
+  if (LEGAL_PAGES.test(pathname) || IP_BLOCK_EXEMPT.test(pathname)) return null;
+  const ip = clientIp(request.headers);
+  if (!ip || !(await blockedIps()).has(ip)) return null;
+  note("bloqueado", request);
+  const headers = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, noai, noimageai" };
+  if (pathname.startsWith("/api") || request.method !== "GET") {
+    return NextResponse.json({ detail: BLOCKED_IP_MESSAGE, code: "ip_blocked" }, { status: 403, headers });
+  }
+  return new NextResponse(blockedIpPage(ip), { status: 403, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
+}
 
 export async function middleware(request: NextRequest) {
   const userAgent = request.headers.get("user-agent");
@@ -79,6 +98,8 @@ export async function middleware(request: NextRequest) {
     target.search = "";
     return NextResponse.rewrite(target, { request: { headers } });
   }
+  const blocked = await blockedByIp(request);
+  if (blocked) return blocked;
   if (isHostileRequest(request.nextUrl.pathname, userAgent)) {
     note("recusado", request);
     return new NextResponse("Forbidden", { status: 403, headers: { "Cache-Control": "no-store" } });
