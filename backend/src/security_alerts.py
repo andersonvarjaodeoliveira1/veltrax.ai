@@ -40,6 +40,8 @@ KINDS = {
     "ai_visit": "robô ou assistente de IA tentou ler o site (recusado)",
     "ai_probe_visit": "alguém sem conta pediu um arquivo que só robôs de IA procuram (recusado)",
     "blocked": "conta bloqueada por atividade incomum (2 tentativas)",
+    "ip_blocked": "alguém sem conta pediu um arquivo que só robôs de IA procuram (endereço bloqueado)",
+    "ip_blocked_manual": "endereço bloqueado pelo administrador",
     "scanner": "ferramenta de varredura bloqueada",
     "probe": "tentou acessar um caminho de sondagem",
     "rate": "excesso de requisições (bloqueado)",
@@ -222,13 +224,82 @@ class Visit(BaseModel):
 
 
 @router.post("/visit")
-async def visit(body: Visit, request: Request):
-    """O site avisa quando recusa um robô ou assistente de IA que chegou sem conta. Só gera alerta (um por origem a cada 10 min)."""
+async def visit(body: Visit, request: Request, db: AsyncSession = Depends(get_db)):
+    """O site avisa quando recusa um robô ou assistente de IA que chegou sem conta (um alerta por origem a cada 10 min).
+    Quem pediu o arquivo-isca tem o endereço bloqueado: sem conta, é a única coisa que dá para bloquear."""
     if body.kind not in ("ai_visit", "ai_probe_visit"):
         raise HTTPException(status_code=400, detail="Tipo desconhecido")
     get_authenticated_user_id(request, get_config())
-    buffer.add(body.kind, body.ip or "desconhecido", f"{body.page.split('?')[0]} {body.detail}".strip(), dedupe_seconds=USER_THROTTLE_SECONDS)
+    detail = f"{body.page.split('?')[0]} {body.detail}".strip()
+    blocked = False
+    if body.kind == "ai_probe_visit":
+        from . import ip_blocks
+
+        blocked = ip_blocks.normalize(body.ip) is not None
+        if blocked:
+            await ip_blocks.block(db, body.ip, body.kind, detail)
+    buffer.add("ip_blocked" if blocked else body.kind, body.ip or "desconhecido", detail, dedupe_seconds=USER_THROTTLE_SECONDS)
+    return {"ok": True, "blocked": blocked}
+
+
+@router.get("/blocked-ips")
+async def blocked_ips(request: Request, db: AsyncSession = Depends(get_db)):
+    """Lista que o site consulta (pedido assinado) para recusar os endereços bloqueados antes de qualquer tela."""
+    get_authenticated_user_id(request, get_config())
+    from . import ip_blocks
+
+    return {"ips": [item["ip"] for item in await ip_blocks.active(db)]}
+
+
+class IpBlock(BaseModel):
+    ip: str = Field(max_length=60)
+    note: str = Field(default="", max_length=120)
+
+
+@router.get("/ip-blocks")
+async def list_ip_blocks(request: Request, db: AsyncSession = Depends(get_db)):
+    """Administrador vê os endereços bloqueados, o motivo e até quando."""
+    from . import ip_blocks
+    from .admin_auth import require_admin_user
+
+    await require_admin_user(request, db, get_config())
+    iso = lambda value: value.astimezone(timezone.utc).isoformat() if value else None  # noqa: E731
+    return {"days": ip_blocks.BLOCK_DAYS, "items": [
+        {**item, "blocked_at": iso(item["blocked_at"]), "last_at": iso(item["last_at"]), "expires_at": iso(item["expires_at"])}
+        for item in await ip_blocks.active(db)]}
+
+
+@router.post("/ip-blocks")
+async def add_ip_block(body: IpBlock, request: Request, db: AsyncSession = Depends(get_db)):
+    """Administrador bloqueia um endereço na mão (por exemplo, o que veio num alerta por e-mail)."""
+    from . import ip_blocks
+    from .admin_auth import require_admin_user
+
+    await require_admin_user(request, db, get_config())
+    address = ip_blocks.normalize(body.ip)
+    if not address:
+        raise HTTPException(status_code=400, detail="Esse não é um endereço de internet público. Confira os números, por exemplo 203.0.113.9.")
+    if address == ip_blocks.normalize(guard_ip(request)):
+        raise HTTPException(status_code=400, detail="Esse é o endereço que você está usando agora. Bloquear tiraria o seu próprio acesso.")
+    await ip_blocks.block(db, address, "ip_blocked_manual", body.note.strip())
+    return {"ok": True, "ip": address}
+
+
+@router.delete("/ip-blocks/{ip}")
+async def remove_ip_block(ip: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Administrador libera um endereço bloqueado."""
+    from . import ip_blocks
+    from .admin_auth import require_admin_user
+
+    await require_admin_user(request, db, get_config())
+    if not await ip_blocks.unblock(db, ip):
+        raise HTTPException(status_code=404, detail="Endereço não está bloqueado")
     return {"ok": True}
+
+
+def guard_ip(request: Request) -> str:
+    """O endereço de quem pediu, como o site repassa (o Admin chega pela rede interna, com o IP da pessoa no cabeçalho)."""
+    return (request.headers.get("x-cg-ip") or "").strip()
 
 
 @router.get("/status")

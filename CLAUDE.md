@@ -223,6 +223,17 @@ O sistema é privado: nenhum robô ou assistente de IA pode ler as telas. Camada
 - **Middleware** desvia esses pedidos (rewrite, com a marca `x-cg-guard`) para `/api/security/agente`, que registra e
   responde 403. Com sessão: `POST /security/report` (`ai_agent` bloqueia a conta na hora; `ai_probe` conta como uma
   tentativa). Sem sessão: `POST /security/visit` (só alerta, por IP). A API (`security_guard.py`) recusa os mesmos agentes.
+- **Sem conta, bloqueia o endereço (IP)** (pedido do dono em 03/12): quem pede um arquivo-isca sem sessão tem o IP
+  gravado em `blocked_ips` (`backend/src/ip_blocks.py`, chamado pelo `POST /security/visit` com `ai_probe_visit`; só
+  endereço público, nunca rede interna). O middleware do site recusa esse IP em todas as telas com a página "Acesso
+  bloqueado", que manda falar com o administrador pelo WhatsApp (`lib/ip-block.ts`; a lista vem de
+  `GET /security/blocked-ips`, guardada por `IP_BLOCK_CACHE_SECONDS`, 30 s), e a API recusa com 403 `ip_blocked`
+  (`security_guard`, lista em memória recarregada a cada 30 s). Ficam abertos os textos legais, o `robots.txt`, os avisos
+  de pagamento (`/api/billing/webhook`, `/api/billing/revenuecat-webhook`) e, na API, `/health` e `/facebook/webhook`.
+  O bloqueio vence em `IP_BLOCK_DAYS` (30; 0 = só o administrador libera) e cada nova isca renova o prazo. Robô que só
+  se declara no User-Agent continua recusado pedido a pedido, sem bloquear o IP. Admin, Atividade lista, bloqueia na
+  mão e libera (`components/admin/blocked-addresses.tsx`, `/api/admin/ip-blocks`); o servidor não deixa o
+  administrador bloquear o próprio endereço.
 - **Bloqueio de conta vale no servidor** (`security_alerts.close_sessions` + `isAccountBlocked` no gancho de sessão do
   Better Auth): as sessões caem e a conta não entra de novo até o administrador liberar (`DELETE /security/block/{id}`).
   Administrador nunca é bloqueado.

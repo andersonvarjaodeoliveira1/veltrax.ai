@@ -85,6 +85,8 @@ export default defineConfig({
         NEXT_PUBLIC_SELF_HOST: "true",
         // O popup de sugestões abre sozinho depois de alguns segundos e cobriria as telas dos outros testes.
         NEXT_PUBLIC_SUGGESTION_POPUP: "off",
+        // O middleware guarda a lista de endereços bloqueados por 30 s; nos testes, 1 s.
+        IP_BLOCK_CACHE_SECONDS: "1",
         BETTER_AUTH_SECRET:
           process.env.BETTER_AUTH_SECRET ?? "clipgringa_better_auth_test_secret",
       },

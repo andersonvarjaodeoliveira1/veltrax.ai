@@ -110,6 +110,9 @@ def create_app(
             from .format_radar import sweep_forever as radar_sweep_forever
 
             radar_sweeper = asyncio.create_task(radar_sweep_forever(AsyncSessionLocal))
+            from .ip_blocks import refresh_forever as ip_blocks_refresh_forever
+
+            ip_block_loader = asyncio.create_task(ip_blocks_refresh_forever(AsyncSessionLocal))
             # Confere, com a chave do servidor, se a transcrição e os cortes com chave própria funcionam de verdade.
             selftest = None
             if (os.getenv("KEY_SELFTEST") or "true").strip().lower() not in ("false", "0", "off"):
@@ -121,6 +124,7 @@ def create_app(
                 selftest.cancel()
             member_sweeper.cancel()
             radar_sweeper.cancel()
+            ip_block_loader.cancel()
             sweeper.cancel()
             alerter.cancel()
             adlib_renewer.cancel()
