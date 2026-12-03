@@ -166,13 +166,24 @@ def create_app(
 
     app.middleware("http")(security_middleware)
 
+    # O site confere a lista de endereços bloqueados a cada 30 s: fora do registro, para não esconder o resto.
+    quiet_paths = {"/security/blocked-ips"}
+
+    class _QuietPolling(logging.Filter):
+        def filter(self, record: logging.LogRecord) -> bool:
+            return not any(path in record.getMessage() for path in quiet_paths)
+
+    logging.getLogger("uvicorn.access").addFilter(_QuietPolling())
+
     @app.middleware("http")
     async def trace_and_request_logging_middleware(request: Request, call_next):
         trace_id = request.headers.get(TRACE_HEADER) or generate_trace_id()
         set_trace_id(trace_id)
         started_at = time.perf_counter()
+        quiet = request.url.path in quiet_paths
 
-        logger.info("Incoming request %s %s", request.method, request.url.path)
+        if not quiet:
+            logger.info("Incoming request %s %s", request.method, request.url.path)
 
         from .ai_relay import start_path_tracking
 
@@ -198,13 +209,14 @@ def create_app(
         response.headers["Cross-Origin-Resource-Policy"] = "same-site"
         if "server" in response.headers:
             del response.headers["server"]
-        logger.info(
-            "Completed request %s %s with status %s in %sms",
-            request.method,
-            request.url.path,
-            response.status_code,
-            elapsed_ms,
-        )
+        if not quiet or response.status_code >= 400:
+            logger.info(
+                "Completed request %s %s with status %s in %sms",
+                request.method,
+                request.url.path,
+                response.status_code,
+                elapsed_ms,
+            )
         clear_trace_id()
         return response
 
