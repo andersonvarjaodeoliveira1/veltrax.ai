@@ -53,15 +53,20 @@ async def block(db: AsyncSession, ip: str, reason: str, detail: str = "", now: d
         return False
     now = now or datetime.now(timezone.utc)
     expires = now + timedelta(days=BLOCK_DAYS) if BLOCK_DAYS > 0 else None
+    # Bloqueio sem prazo (posto pelo dono) continua sem prazo quando o endereço tenta de novo.
     row = (await db.execute(text("""
         INSERT INTO blocked_ips (ip, reason, detail, hits, blocked_at, last_at, expires_at)
         VALUES (:ip, :reason, :detail, 1, :now, :now, :expires)
-        ON CONFLICT (ip) DO UPDATE SET hits = blocked_ips.hits + 1, last_at = :now, expires_at = :expires,
+        ON CONFLICT (ip) DO UPDATE SET hits = blocked_ips.hits + 1, last_at = :now,
+            expires_at = CASE WHEN blocked_ips.expires_at IS NULL THEN NULL ELSE CAST(:expires AS TIMESTAMPTZ) END,
             reason = EXCLUDED.reason, detail = EXCLUDED.detail
         RETURNING hits"""), {"ip": address, "reason": reason[:40], "detail": detail[:200], "now": now, "expires": expires})).first()
     await db.commit()
     _guard().blocked_ips.add(address)
-    return bool(row and row[0] == 1)
+    new = bool(row and row[0] == 1)
+    # Fica no registro do servidor para dar para acompanhar de fora (o e-mail de alerta traz os detalhes).
+    logger.warning("endereço %s %s (%s)", address, "bloqueado" if new else "bloqueado tentou de novo", reason)
+    return new
 
 
 async def unblock(db: AsyncSession, ip: str) -> bool:
@@ -126,7 +131,8 @@ async def refresh_forever(session_factory) -> None:
                 if first:
                     # Só a contagem vai para o registro; os e-mails ficam no Admin.
                     for item in await active(db):
-                        logger.info("endereço bloqueado %s: %d conta(s) ligada(s)", item["ip"], len(await linked_accounts(db, item["ip"])))
+                        logger.info("endereço bloqueado %s: %d conta(s) ligada(s), %s", item["ip"], len(await linked_accounts(db, item["ip"])),
+                                    f"vence em {item['expires_at']:%d/%m/%Y}" if item["expires_at"] else "sem prazo")
                     first = False
         except asyncio.CancelledError:
             raise

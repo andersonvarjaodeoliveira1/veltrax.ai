@@ -206,3 +206,22 @@ async def test_admin_ve_as_contas_do_endereco_bloqueia_e_libera_a_conta(site):
     assert (await site.get("/security/ip-blocks", headers=signed(admin))).json()["items"][0]["accounts"][0]["blocked"] is True
     assert (await site.delete(f"/security/block/{member}", headers=signed(admin))).status_code == 200
     assert (await site.state(member))[0] is False
+
+
+async def test_bloqueio_sem_prazo_pedido_pelo_dono_continua_sem_prazo(site):
+    # A migração de 03/12 (10h47) deixa os dois endereços do dono sem prazo, mesmo que já estivessem com 30 dias.
+    await ip_blocks.block(site.db, "57.141.20.7", "ai_probe_visit", "já estava bloqueado")
+    await site.db.execute(text(open("src/migrations/sql/20261203_0003_blocked_ips_permanentes.sql").read()))
+    await site.db.commit()
+    rows = dict((await site.db.execute(text("SELECT ip, expires_at FROM blocked_ips ORDER BY ip"))).all())
+    assert rows == {"209.101.217.112": None, "57.141.20.7": None}
+    detail = (await site.db.execute(text("SELECT detail FROM blocked_ips WHERE ip = '57.141.20.7'"))).scalar()
+    assert detail == "já estava bloqueado"  # o que já se sabia do endereço não é apagado
+
+    # Nova tentativa do mesmo endereço não devolve o prazo de 30 dias, e o bloqueio não some na limpeza.
+    await site.post("/security/visit", json={"kind": "ai_probe_visit", "ip": "57.141.20.7", "page": "/llms.txt"}, headers=signed("site"))
+    row = (await site.db.execute(text("SELECT hits, expires_at FROM blocked_ips WHERE ip = '57.141.20.7'"))).first()
+    assert row[0] == 2 and row[1] is None
+    assert await ip_blocks.refresh(site.db) == 2 and guard.blocked_ips == {"209.101.217.112", "57.141.20.7"}
+    refused = await site.get("/radar/status", headers={"x-forwarded-for": "57.141.20.7", "user-agent": "Mozilla/5.0"})
+    assert refused.status_code == 403 and refused.json()["code"] == "ip_blocked"
