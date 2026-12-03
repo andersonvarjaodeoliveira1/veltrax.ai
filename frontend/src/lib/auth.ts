@@ -9,7 +9,7 @@ import { prepareAccountDeletion } from "@/server/account-deletion";
 import { BLOCKED_ACCOUNT_CODE, BLOCKED_ACCOUNT_MESSAGE, INACTIVE_MEMBER_CODE, LOGIN_LINK_MINUTES } from "@/lib/acesso";
 import { PENDING_ACCESS_CODE } from "@/lib/cadastro";
 import { fetchBackend } from "@/server/backend-api";
-import { isAccountBlocked, isMemberInactive, memberNameFor, requestLoginLinkEmail } from "@/server/member-access";
+import { isAccountBlocked, isMemberInactive, memberNameFor, recordAccountIp, requestLoginLinkEmail } from "@/server/member-access";
 import { isAccessPending } from "@/server/signup-access";
 
 // O cadastro direto pela API de autenticação fica sempre fechado: conta nova só nasce pela captura
@@ -68,6 +68,10 @@ export const auth = betterAuth({
           if (await isAccessPending(session.userId)) throw new APIError("FORBIDDEN", { message: `${PENDING_ACCESS_CODE}: o seu cadastro está aguardando a liberação do suporte.` });
           // Conta que entrou como assinante da Gringatools: sem assinatura ativa, não entra.
           if (await isMemberInactive(session.userId)) throw new APIError("FORBIDDEN", { message: `${INACTIVE_MEMBER_CODE}: não encontramos uma assinatura ativa da Gringatools neste e-mail.` });
+        },
+        // Guarda o endereço de internet desta entrada, para o administrador saber quem usou um endereço bloqueado.
+        after: async (session) => {
+          await recordAccountIp(session.userId, session.ipAddress);
         },
       },
     },

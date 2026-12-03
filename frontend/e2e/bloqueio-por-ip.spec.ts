@@ -9,8 +9,20 @@ const browser = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 const from = (ip: string) => ({ headers: { "x-forwarded-for": ip, "user-agent": browser } });
 const prisma = new PrismaClient();
 
-test.beforeAll(async () => { await prisma.$executeRawUnsafe("DELETE FROM blocked_ips"); });
-test.afterAll(async () => { await prisma.$executeRawUnsafe("DELETE FROM blocked_ips"); await prisma.$disconnect(); });
+// Uma conta só deste teste, ligada a um endereço (como o site grava quando a pessoa entra).
+const LINKED = "45.33.32.210";
+const memberId = `ip-e2e-${Date.now().toString(36)}`;
+const memberEmail = `${memberId}@clipgringa.test`;
+
+async function cleanUp() {
+  await prisma.$executeRawUnsafe("DELETE FROM blocked_ips");
+  await prisma.$executeRawUnsafe(`DELETE FROM account_ips WHERE ip LIKE '45.33.32.%'`);
+  await prisma.$executeRawUnsafe(`DELETE FROM security_strikes WHERE user_id LIKE 'ip-e2e-%'`);
+  await prisma.$executeRawUnsafe(`DELETE FROM users WHERE id LIKE 'ip-e2e-%'`);
+}
+
+test.beforeAll(cleanUp);
+test.afterAll(async () => { await cleanUp(); await prisma.$disconnect(); });
 
 test("quem pede a isca sem conta tem o endereço bloqueado até o administrador liberar", async ({ page, request }) => {
   expect((await request.get("/sign-in", from(BOT))).status()).toBe(200);
@@ -50,4 +62,24 @@ test("a tela de bloqueio cabe no celular e leva ao WhatsApp do administrador", a
   await expect(link).toHaveAttribute("href", /^https:\/\/wa\.me\/5511913142143\?text=/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   if (process.env.FOTO_IP) await page.screenshot({ path: "/tmp/ip-bloqueado.png" });
+});
+
+test("a conta que entrou pelo endereço é bloqueada junto, e o administrador vê quem é e libera", async ({ page, request }) => {
+  await prisma.$executeRawUnsafe(`INSERT INTO users (id, name, email, "emailVerified", is_admin, "updatedAt") VALUES ('${memberId}', 'Pessoa do Teste', '${memberEmail}', TRUE, FALSE, NOW())`);
+  await prisma.$executeRawUnsafe(`INSERT INTO account_ips (user_id, ip) VALUES ('${memberId}', '${LINKED}')`);
+  expect((await request.get("/llms.txt", from(LINKED))).status()).toBe(403);
+
+  await skipTutorial(page);
+  await signInUnlockedAdmin(page);
+  await page.goto("/admin/atividade");
+  const list = page.getByTestId("blocked-addresses");
+  await expect(list.getByText(LINKED)).toBeVisible();
+  await expect(list.getByText(memberEmail)).toBeVisible();
+  await expect(list.getByText(/Conta bloqueada, entrou por aqui em/)).toBeVisible();
+  if (process.env.FOTO_IP) await list.screenshot({ path: "/tmp/ip-admin-contas.png" });
+
+  await list.getByRole("button", { name: `Liberar a conta ${memberEmail}` }).click();
+  await expect(list.getByText(/Conta ativa, entrou por aqui em/)).toBeVisible();
+  await list.getByRole("button", { name: `Bloquear a conta ${memberEmail}` }).click();
+  await expect(list.getByText(/Conta bloqueada, entrou por aqui em/)).toBeVisible();
 });

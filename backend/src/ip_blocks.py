@@ -21,6 +21,9 @@ logger = logging.getLogger(__name__)
 # 0 = sem prazo (só o administrador libera).
 BLOCK_DAYS = int(os.getenv("IP_BLOCK_DAYS", "30"))
 REFRESH_SECONDS = 30
+# Um endereço dividido por muita gente (operadora de celular, empresa) não serve para apontar uma conta:
+# acima deste número de contas, nenhuma é bloqueada sozinha; o administrador decide no Admin.
+MAX_AUTO_ACCOUNTS = int(os.getenv("IP_BLOCK_MAX_ACCOUNTS", "3"))
 MESSAGE = "Acesso bloqueado pela proteção contra robôs do ClipGringa. Fale com o administrador para liberar."
 
 
@@ -79,6 +82,34 @@ async def active(db: AsyncSession, now: datetime | None = None) -> list[dict[str
     return [{"ip": r[0], "reason": r[1], "detail": r[2], "hits": int(r[3]), "blocked_at": r[4], "last_at": r[5], "expires_at": r[6]} for r in rows]
 
 
+async def linked_accounts(db: AsyncSession, ip: str) -> list[dict[str, Any]]:
+    """As contas que entraram por esse endereço: o histórico gravado pelo site e as sessões ainda abertas."""
+    address = normalize(ip)
+    if not address:
+        return []
+    seen: dict[str, datetime | None] = {}
+    for row in (await db.execute(text("SELECT user_id, last_at FROM account_ips WHERE ip = :ip"), {"ip": address})).all():
+        seen[row[0]] = row[1]
+    try:
+        # A tabela de sessões é do site (Better Auth); num banco só do servidor ela pode não existir.
+        async with db.begin_nested():
+            rows = (await db.execute(text(
+                """SELECT "userId", MAX("updatedAt") FROM session WHERE lower(trim(split_part("ipAddress", ',', 1))) IN (:ip, :mapped) GROUP BY 1"""),
+                {"ip": address, "mapped": f"::ffff:{address}"})).all()
+        for row in rows:
+            if row[0] not in seen or (row[1] and (seen[row[0]] is None or row[1] > seen[row[0]])):
+                seen[row[0]] = row[1]
+    except Exception:
+        logger.debug("sem tabela de sessões para ligar o endereço às contas", exc_info=True)
+    if not seen:
+        return []
+    rows = (await db.execute(text(
+        """SELECT u.id, u.email, u.name, u.is_admin, (s.blocked_at IS NOT NULL)
+           FROM users u LEFT JOIN security_strikes s ON s.user_id = u.id WHERE u.id = ANY(:ids)"""), {"ids": list(seen)})).all()
+    accounts = [{"user_id": r[0], "email": r[1], "name": r[2], "admin": bool(r[3]), "blocked": bool(r[4]), "last_at": seen.get(r[0])} for r in rows]
+    return sorted(accounts, key=lambda item: (item["last_at"] is None, -(item["last_at"].timestamp() if item["last_at"] else 0)))
+
+
 async def refresh(db: AsyncSession) -> int:
     """Põe na memória da API os endereços bloqueados (a conferência por pedido não vai ao banco)."""
     addresses = {item["ip"] for item in await active(db)}
@@ -87,10 +118,16 @@ async def refresh(db: AsyncSession) -> int:
 
 
 async def refresh_forever(session_factory) -> None:
+    first = True
     while True:
         try:
             async with session_factory() as db:
                 await refresh(db)
+                if first:
+                    # Só a contagem vai para o registro; os e-mails ficam no Admin.
+                    for item in await active(db):
+                        logger.info("endereço bloqueado %s: %d conta(s) ligada(s)", item["ip"], len(await linked_accounts(db, item["ip"])))
+                    first = False
         except asyncio.CancelledError:
             raise
         except Exception:

@@ -35,15 +35,32 @@ def test_so_endereco_publico_pode_ser_bloqueado():
 async def site(app, db_session, monkeypatch):
     monkeypatch.setattr(security_alerts, "buffer", security_alerts.AlertBuffer())
     await db_session.execute(text("DELETE FROM blocked_ips"))
+    await db_session.execute(text("DELETE FROM account_ips"))
+    await db_session.execute(text('''
+        CREATE TABLE IF NOT EXISTS session (
+            id VARCHAR(36) PRIMARY KEY, "expiresAt" TIMESTAMP WITH TIME ZONE NOT NULL, token VARCHAR(255) UNIQUE NOT NULL,
+            "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL, "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL,
+            "ipAddress" VARCHAR(255), "userAgent" TEXT, "userId" VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE)'''))
     await db_session.commit()
     guard.blocked_ips = set()
 
-    async def add_user(admin=False):
+    async def add_user(admin=False, ip=None, session_ip=None):
+        """Cria a conta; `ip` grava o histórico de entrada e `session_ip` deixa uma sessão aberta naquele endereço."""
         user_id = str(uuid.uuid4())
         await db_session.execute(text('INSERT INTO users (id, name, email, is_admin, "emailVerified") VALUES (:i, \'Pessoa\', :e, :a, TRUE)'),
                                  {"i": user_id, "e": f"ip-{user_id[:8]}@clipgringa.test", "a": admin})
+        if ip:
+            await db_session.execute(text("INSERT INTO account_ips (user_id, ip) VALUES (:u, :ip)"), {"u": user_id, "ip": ip})
+        if session_ip:
+            await db_session.execute(text('INSERT INTO session (id, "expiresAt", token, "createdAt", "updatedAt", "ipAddress", "userId") VALUES (:i, NOW() + interval \'7 days\', :t, NOW(), NOW(), :ip, :u)'),
+                                     {"i": str(uuid.uuid4()), "t": uuid.uuid4().hex, "ip": session_ip, "u": user_id})
         await db_session.commit()
         return user_id
+
+    async def state(user_id):
+        blocked = (await db_session.execute(text("SELECT blocked_at IS NOT NULL FROM security_strikes WHERE user_id = :u"), {"u": user_id})).scalar()
+        sessions = (await db_session.execute(text('SELECT COUNT(*) FROM session WHERE "userId" = :u'), {"u": user_id})).scalar()
+        return bool(blocked), sessions
 
     async def same_session():
         yield db_session
@@ -51,13 +68,15 @@ async def site(app, db_session, monkeypatch):
     app.dependency_overrides[get_db] = same_session
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as http:
-            http.add_user, http.db = add_user, db_session  # type: ignore[attr-defined]
+            http.add_user, http.db, http.state = add_user, db_session, state  # type: ignore[attr-defined]
             yield http
     finally:
         app.dependency_overrides.pop(get_db, None)
         guard.blocked_ips = set()
         await db_session.rollback()
         await db_session.execute(text("DELETE FROM blocked_ips"))
+        await db_session.execute(text("DELETE FROM account_ips"))
+        await db_session.execute(text("DELETE FROM security_strikes WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'ip-%@clipgringa.test')"))
         await db_session.execute(text("DELETE FROM users WHERE email LIKE 'ip-%@clipgringa.test'"))
         await db_session.commit()
 
@@ -77,7 +96,7 @@ async def test_isca_sem_conta_bloqueia_o_endereco_e_a_api_passa_a_recusar(site):
     visit = {"kind": "ai_probe_visit", "ip": BOT, "page": "/api/interno/mapa-do-sistema.json?x=1", "detail": "okhttp/4.12.0"}
     assert BOT not in guard.blocked_ips
     first = await site.post("/security/visit", json=visit, headers=signed("site"))
-    assert first.json() == {"ok": True, "blocked": True}
+    assert first.json() == {"ok": True, "blocked": True, "accounts_blocked": 0}
     event = security_alerts.buffer.events[-1]
     assert (event["kind"], event["who"]) == ("ip_blocked", BOT) and "okhttp/4.12.0" in event["detail"] and "?x=1" not in event["detail"]
 
@@ -136,3 +155,54 @@ async def test_administrador_ve_bloqueia_na_mao_e_libera(site):
     assert BOT not in guard.blocked_ips
     assert (await site.delete(f"/security/ip-blocks/{BOT}", headers=signed(admin))).status_code == 404
     assert (await site.get("/radar/status", headers={"x-forwarded-for": BOT, **signed(admin)})).status_code == 200
+
+
+BAIT = {"kind": "ai_probe_visit", "ip": BOT, "page": "/api/interno/mapa-do-sistema.json", "detail": "okhttp/4.12.0"}
+
+
+async def test_a_conta_que_entrou_pelo_endereco_e_bloqueada_junto_e_o_alerta_diz_quem_e(site):
+    by_history = await site.add_user(ip=BOT)
+    by_session = await site.add_user(session_ip=f"{BOT}, 172.20.0.3")
+    stranger = await site.add_user(ip=OTHER, session_ip=OTHER)
+    answer = await site.post("/security/visit", json=BAIT, headers=signed("site"))
+    assert answer.json() == {"ok": True, "blocked": True, "accounts_blocked": 2}
+    assert await site.state(by_history) == (True, 0)
+    assert await site.state(by_session) == (True, 0)  # a sessão aberta cai
+    assert await site.state(stranger) == (False, 1)
+    events = {event["kind"]: event for event in security_alerts.buffer.events}
+    assert events["blocked_by_ip"]["detail"] == BOT and events["blocked_by_ip"]["who"].endswith("@clipgringa.test")
+    assert "contas neste endereço (bloqueadas)" in events["ip_blocked"]["detail"] and "@clipgringa.test" in events["ip_blocked"]["detail"]
+
+
+async def test_endereco_dividido_por_muita_gente_nao_bloqueia_conta_nenhuma(site):
+    users = [await site.add_user(ip=BOT) for _ in range(ip_blocks.MAX_AUTO_ACCOUNTS + 1)]
+    answer = await site.post("/security/visit", json=BAIT, headers=signed("site"))
+    assert answer.json() == {"ok": True, "blocked": True, "accounts_blocked": 0}
+    assert [await site.state(user) for user in users] == [(False, 0)] * len(users)
+    assert "não bloqueadas, confira no Admin" in security_alerts.buffer.events[-1]["detail"]
+
+
+async def test_endereco_de_administrador_nunca_e_bloqueado(site):
+    admin, member = await site.add_user(admin=True, session_ip=BOT), await site.add_user(ip=BOT)
+    answer = await site.post("/security/visit", json=BAIT, headers=signed("site"))
+    assert answer.json() == {"ok": True, "blocked": False, "accounts_blocked": 0}
+    assert BOT not in guard.blocked_ips and (await site.db.execute(text("SELECT COUNT(*) FROM blocked_ips"))).scalar() == 0
+    assert await site.state(admin) == (False, 1) and (await site.state(member))[0] is False
+    assert security_alerts.buffer.events[-1]["kind"] == "ip_admin"
+
+
+async def test_admin_ve_as_contas_do_endereco_bloqueia_e_libera_a_conta(site):
+    admin, other_admin, member = await site.add_user(admin=True), await site.add_user(admin=True), await site.add_user(ip=BOT, session_ip=BOT)
+    await ip_blocks.block(site.db, BOT, "ip_blocked_manual", "na mão")
+    item = (await site.get("/security/ip-blocks", headers=signed(admin))).json()["items"][0]
+    assert [(a["user_id"], a["blocked"], a["admin"]) for a in item["accounts"]] == [(member, False, False)]
+    assert item["accounts"][0]["email"].endswith("@clipgringa.test") and item["accounts"][0]["last_at"]
+
+    assert (await site.post(f"/security/block/{member}", headers=signed(member))).status_code == 403
+    assert (await site.post(f"/security/block/{other_admin}", headers=signed(admin))).status_code == 400
+    assert (await site.post("/security/block/nao-existe", headers=signed(admin))).status_code == 404
+    assert (await site.post(f"/security/block/{member}", headers=signed(admin))).status_code == 200
+    assert await site.state(member) == (True, 0)
+    assert (await site.get("/security/ip-blocks", headers=signed(admin))).json()["items"][0]["accounts"][0]["blocked"] is True
+    assert (await site.delete(f"/security/block/{member}", headers=signed(admin))).status_code == 200
+    assert (await site.state(member))[0] is False

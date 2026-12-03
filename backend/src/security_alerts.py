@@ -42,6 +42,9 @@ KINDS = {
     "blocked": "conta bloqueada por atividade incomum (2 tentativas)",
     "ip_blocked": "alguém sem conta pediu um arquivo que só robôs de IA procuram (endereço bloqueado)",
     "ip_blocked_manual": "endereço bloqueado pelo administrador",
+    "ip_admin": "alguém pediu um arquivo-isca de um endereço que um administrador usa (endereço não bloqueado)",
+    "blocked_by_ip": "conta bloqueada: entrou pelo endereço que pediu o arquivo-isca dos robôs",
+    "blocked_manual": "conta bloqueada pelo administrador",
     "scanner": "ferramenta de varredura bloqueada",
     "probe": "tentou acessar um caminho de sondagem",
     "rate": "excesso de requisições (bloqueado)",
@@ -231,15 +234,48 @@ async def visit(body: Visit, request: Request, db: AsyncSession = Depends(get_db
         raise HTTPException(status_code=400, detail="Tipo desconhecido")
     get_authenticated_user_id(request, get_config())
     detail = f"{body.page.split('?')[0]} {body.detail}".strip()
-    blocked = False
+    blocked, kind, accounts_blocked = False, body.kind, 0
     if body.kind == "ai_probe_visit":
         from . import ip_blocks
 
-        blocked = ip_blocks.normalize(body.ip) is not None
-        if blocked:
-            await ip_blocks.block(db, body.ip, body.kind, detail)
-    buffer.add("ip_blocked" if blocked else body.kind, body.ip or "desconhecido", detail, dedupe_seconds=USER_THROTTLE_SECONDS)
-    return {"ok": True, "blocked": blocked}
+        if ip_blocks.normalize(body.ip) is not None:
+            accounts = await ip_blocks.linked_accounts(db, body.ip)
+            members = [account for account in accounts if not account["admin"]]
+            if len(members) < len(accounts):
+                # Endereço de administrador: bloquear tiraria o dono do próprio sistema. Só avisa.
+                kind = "ip_admin"
+            else:
+                await ip_blocks.block(db, body.ip, body.kind, detail)
+                blocked, kind = True, "ip_blocked"
+                if members and len(members) <= ip_blocks.MAX_AUTO_ACCOUNTS:
+                    for account in members:
+                        if not account["blocked"]:
+                            await block_account(db, account["user_id"], "ai_probe_ip")
+                            buffer.add("blocked_by_ip", account["email"] or account["user_id"], body.ip, dedupe_seconds=3600)
+                            accounts_blocked += 1
+                    await db.commit()
+            if members:
+                names = ", ".join((account["email"] or account["user_id"]) for account in members[:4])
+                state = "bloqueadas" if accounts_blocked or all(account["blocked"] for account in members) else "não bloqueadas, confira no Admin"
+                detail = f"contas neste endereço ({state}): {names}{' e outras' if len(members) > 4 else ''} · {detail}"
+    buffer.add(kind, body.ip or "desconhecido", detail, dedupe_seconds=USER_THROTTLE_SECONDS)
+    return {"ok": True, "blocked": blocked, "accounts_blocked": accounts_blocked}
+
+
+async def block_account(db: AsyncSession, user_id: str, kind: str) -> None:
+    """Bloqueia a conta agora (sem esperar a segunda tentativa) e encerra as sessões. Quem chama confirma a transação."""
+    await db.execute(
+        text(
+            """
+            INSERT INTO security_strikes (user_id, strikes, last_kind, last_at, blocked_at)
+            VALUES (:u, :s, :k, now(), now())
+            ON CONFLICT (user_id) DO UPDATE SET strikes = GREATEST(security_strikes.strikes, :s), last_kind = :k, last_at = now(),
+                blocked_at = COALESCE(security_strikes.blocked_at, now())
+            """
+        ),
+        {"u": user_id, "s": BLOCK_AT, "k": kind[:40]},
+    )
+    await close_sessions(db, user_id)
 
 
 @router.get("/blocked-ips")
@@ -264,9 +300,11 @@ async def list_ip_blocks(request: Request, db: AsyncSession = Depends(get_db)):
 
     await require_admin_user(request, db, get_config())
     iso = lambda value: value.astimezone(timezone.utc).isoformat() if value else None  # noqa: E731
-    return {"days": ip_blocks.BLOCK_DAYS, "items": [
-        {**item, "blocked_at": iso(item["blocked_at"]), "last_at": iso(item["last_at"]), "expires_at": iso(item["expires_at"])}
-        for item in await ip_blocks.active(db)]}
+    items = []
+    for item in await ip_blocks.active(db):
+        accounts = [{**account, "last_at": iso(account["last_at"])} for account in await ip_blocks.linked_accounts(db, item["ip"])]
+        items.append({**item, "blocked_at": iso(item["blocked_at"]), "last_at": iso(item["last_at"]), "expires_at": iso(item["expires_at"]), "accounts": accounts})
+    return {"days": ip_blocks.BLOCK_DAYS, "max_accounts": ip_blocks.MAX_AUTO_ACCOUNTS, "items": items}
 
 
 @router.post("/ip-blocks")
@@ -307,6 +345,23 @@ async def status(request: Request, db: AsyncSession = Depends(get_db)):
     """Se a conta está avisada ou bloqueada por atividade incomum (o site mostra o aviso amarelo)."""
     user_id = get_authenticated_user_id(request, get_config())
     return await _strike_state(db, user_id)
+
+
+@router.post("/block/{user_id}")
+async def block_by_admin(user_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Administrador bloqueia uma conta na mão (por exemplo, a que entrou por um endereço bloqueado). Nunca outro administrador."""
+    from .admin_auth import require_admin_user
+
+    await require_admin_user(request, db, get_config())
+    row = (await db.execute(text("SELECT email, is_admin FROM users WHERE id = :u"), {"u": user_id})).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Conta não encontrada")
+    if row[1]:
+        raise HTTPException(status_code=400, detail="Conta de administrador não pode ser bloqueada.")
+    await block_account(db, user_id, "blocked_manual")
+    await db.commit()
+    buffer.add("blocked_manual", row[0] or user_id, "", dedupe_seconds=60)
+    return {"ok": True}
 
 
 @router.delete("/block/{user_id}")
