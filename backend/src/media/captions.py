@@ -200,6 +200,15 @@ def _balance_title_lines(words: List[str], max_chars: int) -> List[str]:
     return best_lines
 
 
+def burned_hook_title(segment: Dict[str, Any]) -> Optional[str]:
+    """Título que vai gravado no vídeo. A tarefa pode pedir o vídeo sem título (``burn_hook_title`` False):
+    o texto continua guardado no corte, para a tela e para a legenda da postagem, mas não entra na imagem."""
+    if segment.get("burn_hook_title", True) is False:
+        return None
+    title = segment.get("hook_title")
+    return title if isinstance(title, str) and title.strip() else None
+
+
 def build_hook_title_ass(
     hook_title: str,
     template: Dict[str, Any],

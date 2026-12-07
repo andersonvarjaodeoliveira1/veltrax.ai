@@ -169,3 +169,62 @@ async def test_settings_edit_does_not_restore_job_id_from_before_concurrent_resu
     assert saved["concurrent_key"] == "retained"
     assert saved["output_format"] == "original"
     assert saved["add_subtitles"] is False
+
+
+@pytest.mark.asyncio
+async def test_escolha_de_video_sem_titulo_fica_na_tarefa_e_muda_pelos_ajustes(
+    client, app, db_session, auth_headers, monkeypatch
+):
+    """Pedido de um membro em 07/12: tirar o título automático do início do vídeo."""
+    from src.services.task_service import TaskService
+
+    await create_user(db_session, user_id="user-1")
+    app.state.queue_adapter = SimpleNamespace(enqueue_processing_job=AsyncMock(return_value="job-1"))
+    response = await client.post(
+        "/tasks/", headers=auth_headers,
+        json={"source": {"url": "upload://source.mp4"}, "add_hook_title": False},
+    )
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+    saved = await tasks.TaskRepository.load_source_metadata(db_session, task_id)
+    assert saved["add_hook_title"] is False
+    service = TaskService(db_session, app.state.config)
+    assert (await service._load_task_source_settings(task_id))["add_hook_title"] is False
+    assert (await client.get(f"/tasks/{task_id}", headers=auth_headers)).json()["add_hook_title"] is False
+
+    # Enquanto processa, a tarefa não aceita ajustes e a escolha não muda.
+    refused = await client.post(f"/tasks/{task_id}/settings", headers=auth_headers, json={"add_hook_title": True})
+    assert refused.status_code == 400
+    assert (await tasks.TaskRepository.load_source_metadata(db_session, task_id))["add_hook_title"] is False
+    await db_session.execute(text("UPDATE tasks SET status = 'completed' WHERE id = :id"), {"id": task_id})
+    await db_session.commit()
+
+    # Ajuste que não fala do título não mexe na escolha.
+    updated = await client.post(f"/tasks/{task_id}/settings", headers=auth_headers, json={"font_size": 72})
+    assert updated.status_code == 200, updated.text
+    assert (await tasks.TaskRepository.load_source_metadata(db_session, task_id))["add_hook_title"] is False
+
+    # O membro volta a querer o título: a escolha é gravada antes de os cortes serem refeitos.
+    seen: dict[str, object] = {}
+
+    async def fake_regenerate(self, regenerated_task_id, *_args, **_kwargs):
+        seen["add_hook_title"] = (await self._load_task_source_settings(regenerated_task_id))["add_hook_title"]
+
+    monkeypatch.setattr(TaskService, "regenerate_all_clips_for_task", fake_regenerate)
+    updated = await client.post(
+        f"/tasks/{task_id}/settings", headers=auth_headers, json={"add_hook_title": True, "apply_to_existing": True},
+    )
+    assert updated.status_code == 200, updated.text
+    assert seen["add_hook_title"] is True
+    assert updated.json()["task"]["add_hook_title"] is True
+    assert (await tasks.TaskRepository.load_source_metadata(db_session, task_id))["add_hook_title"] is True
+
+
+@pytest.mark.asyncio
+async def test_tarefa_nova_sem_a_escolha_sai_com_titulo(client, app, db_session, auth_headers):
+    await create_user(db_session, user_id="user-1")
+    app.state.queue_adapter = SimpleNamespace(enqueue_processing_job=AsyncMock(return_value="job-1"))
+    response = await client.post("/tasks/", headers=auth_headers, json={"source": {"url": "upload://source.mp4"}})
+    assert response.status_code == 200, response.text
+    saved = await tasks.TaskRepository.load_source_metadata(db_session, response.json()["task_id"])
+    assert saved["add_hook_title"] is True

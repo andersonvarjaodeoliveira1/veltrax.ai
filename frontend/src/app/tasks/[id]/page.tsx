@@ -104,6 +104,7 @@ interface TaskDetails {
   pause_threshold_ms?: number;
   remove_filler_words?: boolean;
   filtered_words?: string[];
+  add_hook_title?: boolean;
   share_enabled?: boolean;
 }
 
@@ -135,6 +136,7 @@ export default function TaskPage() {
   const [projectPauseThresholdMs, setProjectPauseThresholdMs] = useState("700");
   const [projectRemoveFillerWords, setProjectRemoveFillerWords] = useState(false);
   const [projectFilteredWords, setProjectFilteredWords] = useState("");
+  const [projectAddHookTitle, setProjectAddHookTitle] = useState(true);
   const [isApplyingSettings, setIsApplyingSettings] = useState(false);
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   const [availableFonts, setAvailableFonts] = useState<FontOption[]>([]);
@@ -191,6 +193,7 @@ export default function TaskPage() {
         setProjectPauseThresholdMs(String(taskData.pause_threshold_ms || 700));
         setProjectRemoveFillerWords(Boolean(taskData.remove_filler_words));
         setProjectFilteredWords((taskData.filtered_words || []).join(", "));
+        setProjectAddHookTitle(taskData.add_hook_title !== false);
 
         }
 
@@ -412,6 +415,7 @@ export default function TaskPage() {
           pause_threshold_ms: safePauseThreshold,
           remove_filler_words: projectRemoveFillerWords,
           filtered_words: normalizedFilteredWords,
+          add_hook_title: projectAddHookTitle,
           apply_to_existing: true,
         }),
       });
@@ -833,6 +837,16 @@ export default function TaskPage() {
                   </SelectContent>
                 </Select>
               </div>
+
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={projectAddHookTitle}
+                  onChange={(e) => setProjectAddHookTitle(e.target.checked)}
+                  className="rounded"
+                />
+                Show the automatic title at the start of the video
+              </label>
 
               <div className="rounded-lg border bg-gray-50 p-3 space-y-3">
                 <div>

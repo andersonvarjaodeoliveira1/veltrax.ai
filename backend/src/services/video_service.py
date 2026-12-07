@@ -20,6 +20,7 @@ from ..youtube_utils import (
     get_youtube_video_id,
 )
 from ..video_utils import (
+    burned_hook_title,
     get_video_transcript,
     create_clips_with_transitions,
     create_optimized_clip,
@@ -320,7 +321,7 @@ class VideoService:
                 caption_template,
                 output_format,
                 keep_ranges,
-                segment.get("hook_title"),
+                burned_hook_title(segment),
             )
 
             if not success:

@@ -208,6 +208,12 @@ O plano fica num contextvar (`activate`/`current_plan`) lido por `media/transcri
   palavra (a OpenAI anunciou o desligamento dele para 26/02/2027); Gemini por frase, com o tempo de cada palavra
   repartido dentro da frase. Áudio longo é cortado em pedaços (20 min OpenAI, 8 min Gemini) e os tempos são somados.
   Com as duas chaves, tenta a OpenAI e depois o Gemini. Erros de chave e de cota chegam ao membro em português.
+- **Legenda do Gemini acertada pelo áudio** (07/12, reclamação de legenda atrasada): o Gemini marca o tempo por
+  frase, com folga. `media/speech_activity.py` mede pela energia do som onde a fala recomeça depois de cada pausa
+  (sem modelo), tira o atraso de cada região (`estimate_bias`), leva o começo e o fim da frase para esses pontos e
+  reparte as palavras só no tempo em que há som. O registro do worker mostra o ajuste de cada pedaço ("legenda do
+  Gemini acertada pelo áudio"). Áudio sem pausa clara (jogo ou música por baixo da fala) não dá medida: vale o tempo
+  do Gemini, só sem esticar a frase pelo silêncio que vem depois. A chave da OpenAI continua sendo a mais precisa.
 - **Cortes:** `agent.run(prompt, model=...)` com `member_keys.text_models` (Gemini primeiro, depois OpenAI).
 - **Tela:** o guia de entrada tem o passo obrigatório `key`; ao tentar cortar sem chave aparece o botão
   "Conectar minha chave".
@@ -366,6 +372,7 @@ Edit `backend/src/ai.py`: `simplified_system_prompt` controls selection criteria
 - Subtitles positioned at 75% down the frame
 - Virality scoring: `hook_score`, `engagement_score`, `value_score`, `shareability_score` (0-25 each, summed to `virality_score` 0-100)
 - Each segment gets an AI-written `hook_title` (3-9 words) burned into the top safe area for the first ~4s (`build_hook_title_ass` in `video_utils.py`), persisted on `generated_clips.hook_title`
+- The member can turn the burned title off (07/12): `add_hook_title` on `POST /tasks/` (chip "Título no vídeo" on the home screen) and on `POST /tasks/{id}/settings` (checkbox in the task's settings sheet, regenerates the clips). The choice lives in the task's `source_metadata`; `burned_hook_title()` in `media/captions.py` is the single rule. The title text stays on the clip either way (screen and post caption).
 - Static talking-head crops get a slow ~5% Ken Burns punch-in (`kenburns_zoom_fragment`); tracked pans and split screens keep their own motion
 
 ## iOS App

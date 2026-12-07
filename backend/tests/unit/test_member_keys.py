@@ -166,8 +166,10 @@ def test_gemini_reparte_o_tempo_das_palavras_e_corrige_tempo_torto(audio, tmp_pa
     assert [w["word"] for w in one["words"]] == ["Olha", "só", "isso"]
     assert one["words"][0]["start"] == 1.0 and one["words"][-1]["end"] == pytest.approx(3.0, abs=0.01)
     assert all(isinstance(w["start"], float) and w["end"] > w["start"] for w in one["words"])
-    # Frase que começava antes do fim da anterior e terminava depois do fim do áudio (60 s) é encaixada.
-    assert two["start"] == 3.0 and two["end"] == 60.0
+    # Frase que começava antes do fim da anterior é encaixada depois dela. O fim marcado depois do fim do
+    # áudio (60 s) não estica a palavra até lá: a frase fica com o tempo folgado de falar "funciona".
+    assert two["start"] == 3.0 and two["end"] == pytest.approx(4.47, abs=0.01)
+    assert two["words"][0]["end"] == pytest.approx(4.47, abs=0.01)
 
 
 @pytest.mark.parametrize("response,kind,texto", [

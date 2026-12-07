@@ -46,7 +46,10 @@ def _check(result: dict[str, Any]) -> str:
     if words < 5 or not timed:
         raise RuntimeError(f"tempos das palavras inválidos ({words} palavras)")
     last = max((float(s["end"]) for s in result["segments"]), default=0.0)
-    return f"{len(result['segments'])} frases, {words} palavras, até {last:.1f}s"
+    summary = f"{len(result['segments'])} frases, {words} palavras, até {last:.1f}s"
+    # No Gemini, mostra quanto o tempo marcado estava fora do áudio (o áudio de exemplo tem fala de 0,2s a 5,9s).
+    timing = "; ".join(mt.describe_timing(stats) for stats in result.get("timing") or [])
+    return f"{summary}; {timing}" if timing else summary
 
 
 def run_transcription(provider: str, key: str, post: mt.Post = mt._post) -> str:
