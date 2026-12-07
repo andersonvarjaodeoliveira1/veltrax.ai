@@ -39,6 +39,7 @@ const E: Record<string, Entry> = {
   "Signing out…": { pt: "Saindo…", es: "Cerrando sesión…" },
   "Could not sign out. Please try again.": { pt: "Não foi possível sair. Tente novamente.", es: "No se pudo cerrar sesión. Inténtalo de nuevo." },
   "Baixar vídeo": { pt: "Baixar vídeo", es: "Descargar video" },
+  "Baixar vídeo em HD": { pt: "Baixar vídeo em HD", es: "Descargar video en HD" },
   "API e Flow": { pt: "API e Flow", es: "API y Flow" },
   "Comprar": { pt: "Comprar", es: "Comprar" },
   "Mais tokens": { pt: "Mais tokens", es: "Más tokens" },

@@ -32,6 +32,7 @@ import { buildFontOptionsPayload, FONT_TEMPLATE_DEFAULT_VALUE } from "@/lib/font
 import { fetchGenerations, greeting, type GenerationSummary } from "@/lib/generations";
 import { cn } from "@/lib/utils";
 import { DISPLAY_NAME } from "@/lib/site";
+import { DOWNLOADER_HD_URL, DOWNLOADER_URL } from "@/lib/downloaders";
 import { GettingStarted } from "@/components/app/getting-started";
 import { FontSelectOption, type FontOption } from "@/components/font-select-option";
 
@@ -632,9 +633,14 @@ export default function HomeApp() {
                   </Button>
                 )}
                 {needsDownload && (
-                  <Button asChild size="sm" className="mt-2 w-fit">
-                    <a href="https://turboscribe.ai/pt/downloader/youtube/video" target="_blank" rel="noopener noreferrer" title="Abre o site externo turboscribe.ai em outra aba">Baixar vídeo (site externo)</a>
-                  </Button>
+                  <span className="mt-2 flex flex-wrap gap-2">
+                    <Button asChild size="sm" className="w-fit">
+                      <a href={DOWNLOADER_URL} target="_blank" rel="noopener noreferrer" title="Abre o site externo turboscribe.ai em outra aba">Baixar vídeo (site externo)</a>
+                    </Button>
+                    <Button asChild size="sm" variant="outline" className="w-fit">
+                      <a href={DOWNLOADER_HD_URL} target="_blank" rel="noopener noreferrer" title="Abre o site externo ytsave.to em outra aba">Baixar vídeo em HD (site externo)</a>
+                    </Button>
+                  </span>
                 )}
               </AlertDescription>
             </Alert>

@@ -36,10 +36,9 @@ import { cn } from "@/lib/utils";
 import { DISPLAY_NAME } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
 import { AiProblemDialog } from "@/components/app/ai-problem-dialog";
+import { DOWNLOADER_HD_URL, DOWNLOADER_URL } from "@/lib/downloaders";
 
 type NavItem = { href: string; label: string; icon: typeof Film; match: (path: string) => boolean; external?: boolean; badge?: string; group?: string; sub?: string; tile?: boolean; primary?: boolean };
-
-const DOWNLOADER_URL = "https://turboscribe.ai/pt/downloader/youtube/video";
 
 const WHATSAPP_URL = "https://wa.me/5511913142143?text=" + encodeURIComponent("Olá! Quero comprar API ou conta do Flow para usar no ClipGringa.");
 
@@ -52,6 +51,7 @@ const NAV: NavItem[] = [
   { href: "/list", label: "Biblioteca", sub: "Cortes para TikTok", icon: Film, match: (p) => p.startsWith("/list") || p.startsWith("/tasks") },
   { href: "/folders", label: "Pastas", sub: "Cortes para TikTok", icon: FolderOpen, match: (p) => p.startsWith("/folders") },
   { href: DOWNLOADER_URL, label: "Baixar vídeo", sub: "Cortes para TikTok", icon: Download, match: () => false, external: true },
+  { href: DOWNLOADER_HD_URL, label: "Baixar vídeo em HD", sub: "Cortes para TikTok", icon: Download, match: () => false, external: true },
   { href: "/conectar-flow", label: "Conectar ao Flow", icon: Link2, match: (p) => p.startsWith("/conectar-flow") },
   { href: "/ofertas", label: "Ofertas", icon: Tag, match: (p) => p.startsWith("/ofertas") },
   { href: "/juntar-videos", label: "Juntar vídeos", icon: Film, match: (p) => p.startsWith("/juntar-videos") },
