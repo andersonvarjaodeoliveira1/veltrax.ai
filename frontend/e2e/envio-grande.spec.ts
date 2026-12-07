@@ -10,6 +10,9 @@ test("vídeo acima de 10 MB passa inteiro pelo site", async ({ page }) => {
   test.setTimeout(180_000);
   await skipTutorial(page);
   await signIn(page, seed.regular.email, seed.regular.password);
+  // Quando outra spec já entrou com esta conta, o signIn só repõe os cookies e a página fica em branco:
+  // abre o site para o fetch relativo abaixo ter endereço.
+  await page.goto("/");
 
   // Envio em fluxo (Juntar vídeos): o servidor devolve o tamanho que recebeu.
   const stored = await page.evaluate(async (size) => {
