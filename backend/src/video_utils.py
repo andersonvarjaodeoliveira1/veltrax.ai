@@ -103,6 +103,7 @@ from .media.captions import (
     ass_font_name,
     ass_timestamp,
     build_hook_title_ass,
+    burned_hook_title,
     emoji_rendering_supported,
     escape_ass_text,
     get_safe_vertical_position,
@@ -488,7 +489,7 @@ def create_clips_from_segments(
                 caption_template,
                 output_format,
                 keep_ranges,
-                hook_title=segment.get("hook_title"),
+                hook_title=burned_hook_title(segment),
             )
 
             if success:

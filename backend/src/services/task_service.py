@@ -370,6 +370,13 @@ class TaskService(ClipEditingMixin):
                 analysis_json=result.get("analysis_json"),
             )
 
+            # O membro pode pedir os cortes sem o título automático no início do vídeo. A escolha fica guardada
+            # na tarefa, então vale também quando o processamento é retomado.
+            burn_hook_title = (await self._load_task_source_settings(task_id)).get("add_hook_title", True)
+            for segment in segments_to_render:
+                if isinstance(segment, dict):
+                    segment["burn_hook_title"] = burn_hook_title
+
             video_path = Path(result["video_path"])
             total_clips = len(segments_to_render)
             clips_output_dir = Path(self.config.temp_dir) / "clips"

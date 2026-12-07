@@ -199,6 +199,7 @@ def _merge_task_source_metadata(
     source_type: Any = None,
     output_format: Any = None,
     add_subtitles: Any = None,
+    add_hook_title: Any = None,
     cleanup_settings: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     merged = dict(existing or {})
@@ -211,6 +212,8 @@ def _merge_task_source_metadata(
         merged["output_format"] = output_format
     if isinstance(add_subtitles, bool):
         merged["add_subtitles"] = add_subtitles
+    if isinstance(add_hook_title, bool):
+        merged["add_hook_title"] = add_hook_title
     if cleanup_settings:
         merged.update(cleanup_settings)
 
@@ -329,6 +332,8 @@ async def create_task(request: Request, db: AsyncSession = Depends(get_db)):
     add_subtitles = data.get("add_subtitles", True)
     if not isinstance(add_subtitles, bool):
         add_subtitles = True
+    # Título automático no início do vídeo: só sai quando o membro pede "sem título".
+    add_hook_title = data.get("add_hook_title") is not False
     cleanup_settings = new_task_cleanup_settings(data)
     if not raw_source or not raw_source.get("url"):
         raise HTTPException(status_code=400, detail="Source URL is required")
@@ -381,6 +386,7 @@ async def create_task(request: Request, db: AsyncSession = Depends(get_db)):
                         source_type=source_type,
                         output_format=output_format,
                         add_subtitles=add_subtitles,
+                        add_hook_title=add_hook_title,
                         cleanup_settings=cleanup_settings,
                     ),
                     db=db,
@@ -1088,6 +1094,8 @@ async def apply_task_settings(
         # styling-only update can't silently switch pause/filler cleanup off.
         metadata = await _load_task_source_metadata(task_id, db=db)
         cleanup_settings = updated_cleanup_settings(payload, metadata)
+        # Pedido que não fala do título automático não mexe na escolha guardada na tarefa.
+        add_hook_title = payload.get("add_hook_title") if isinstance(payload.get("add_hook_title"), bool) else None
         if font_family is not None and not is_font_accessible(
             font_family, task_record["user_id"]
         ):
@@ -1103,6 +1111,7 @@ async def apply_task_settings(
             include_broll,
             apply_to_existing,
             cleanup_settings,
+            **({"add_hook_title": add_hook_title} if add_hook_title is not None else {}),
         )
         # Settings edits must not write the job ID captured before a lengthy
         # regeneration: a concurrent resume may have reserved a newer attempt.
@@ -1119,6 +1128,7 @@ async def apply_task_settings(
                     if isinstance(metadata.get("add_subtitles"), bool)
                     else task.get("add_subtitles")
                 ),
+                add_hook_title=add_hook_title,
                 cleanup_settings=cleanup_settings,
             ),
             db=db,

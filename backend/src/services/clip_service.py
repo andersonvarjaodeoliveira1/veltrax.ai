@@ -55,8 +55,13 @@ class ClipEditingMixin:
         include_broll: bool,
         apply_to_existing: bool,
         cleanup_settings: Optional[Dict[str, Any]] = None,
+        add_hook_title: Optional[bool] = None,
     ) -> Dict[str, Any]:
         """Update task-level settings and optionally regenerate all clips."""
+        # Título automático no início do vídeo: gravado dentro da mesma edição e antes de refazer os cortes,
+        # porque a regeneração lê a escolha da tarefa.
+        if isinstance(add_hook_title, bool):
+            await self.task_repo.save_source_metadata(self.db, task_id, {"add_hook_title": add_hook_title})
         await self.task_repo.update_task_settings(
             self.db,
             task_id,
@@ -173,6 +178,7 @@ class ClipEditingMixin:
                         "shareability_score": clip.get("shareability_score", 0),
                         "hook_type": clip.get("hook_type"),
                         "hook_title": clip.get("hook_title"),
+                        "burn_hook_title": metadata.get("add_hook_title", True),
                     }
                 )
 
@@ -464,7 +470,7 @@ class ClipEditingMixin:
                     add_subtitles=False,
                     output_format=settings.get("output_format", "vertical"),
                     keep_ranges=source_ranges,
-                    hook_title=clip.get("hook_title"),
+                    hook_title=clip.get("hook_title") if settings.get("add_hook_title", True) else None,
                     font_family=task.get("font_family") or None,
                     font_size=task.get("font_size") or None,
                     font_color=task.get("font_color") or None,
@@ -533,6 +539,7 @@ class ClipEditingMixin:
         defaults = {
             "output_format": "vertical",
             "add_subtitles": True,
+            "add_hook_title": True,
             **normalize_clip_cleanup_settings(),
         }
         parsed = (
@@ -580,6 +587,8 @@ class ClipEditingMixin:
         return {
             "output_format": output_format,
             "add_subtitles": add_subtitles,
+            # Só o "não" explícito tira o título do vídeo; tarefa antiga, sem o campo, continua com título.
+            "add_hook_title": parsed.get("add_hook_title") is not False,
             **normalize_clip_cleanup_settings(
                 parsed.get("cut_long_pauses"),
                 parsed.get("pause_threshold_ms"),

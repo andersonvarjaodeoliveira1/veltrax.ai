@@ -5,8 +5,10 @@ tempos em segundos), que o resto do pipeline já entende (format_transcript_for_
 
 - OpenAI: `whisper-1` com tempo por palavra (é o único modelo da OpenAI que devolve tempos; a OpenAI anunciou
   o desligamento dele para 26/02/2027, então o Gemini é o caminho que fica).
-- Gemini: transcreve por frase, com início e fim; o tempo de cada palavra é repartido dentro da frase pelo
-  tamanho da palavra. A legenda fica um pouco menos cravada que com tempo por palavra.
+- Gemini: transcreve por frase, com início e fim, e com folga de até cerca de um segundo. O começo e o fim
+  de cada frase são acertados pelo próprio áudio (speech_activity.py: onde a fala recomeça depois de cada
+  pausa) e o tempo de cada palavra é repartido, pelo tamanho dela, só no tempo em que há som. A legenda
+  fica um pouco menos cravada que com tempo por palavra.
 
 Áudios longos são cortados em pedaços (limite de 25 MB da OpenAI e de 20 MB por pedido do Gemini; pedaços
 curtos também mantêm os tempos do Gemini certos) e os tempos são somados de volta.
@@ -25,6 +27,7 @@ from typing import Any, Callable, Optional
 import httpx
 
 from .ffmpeg import ffprobe_duration, run_ffmpeg_command
+from .speech_activity import describe as describe_timing, generous_seconds, load_intervals, refine_phrases
 
 logger = logging.getLogger(__name__)
 
@@ -235,25 +238,67 @@ def _gemini_chunk(key: str, part: Path, language: Optional[str], post: Post) -> 
     raise last or MemberTranscriptionError("gemini", "busy")
 
 
+def _snapped_to_speech(phrases: list[tuple[float, float, str]], part: Path, limit: float, workdir: Path) -> Optional[tuple[list[dict[str, Any]], dict[str, Any]]]:
+    """Acerta os tempos das frases pelo próprio áudio (onde a fala recomeça depois de cada pausa).
+
+    O Gemini marca o tempo por frase, com folga, e a legenda saía atrasada. Devolve None quando o áudio não
+    dá medida confiável ou qualquer coisa falha: aí vale o tempo que o Gemini marcou.
+    """
+    try:
+        intervals = load_intervals(part, workdir)
+        if not intervals:
+            return None
+        cleaned = []
+        for start, end, text_value in phrases:
+            start = min(max(start, 0.0), max(limit - 0.2, 0.0))
+            cleaned.append((start, min(max(end, start + 0.2), max(limit, start + 0.2)), text_value))
+        return refine_phrases(cleaned, intervals, limit)
+    except Exception as exc:  # o ajuste é um extra: nunca derruba a transcrição
+        logger.warning("ajuste da legenda pelo áudio falhou; usando o tempo do Gemini: %s", exc)
+        return None
+
+
 def transcribe_gemini(key: str, audio_path: Path, language: Optional[str], workdir: Path, post: Post = _post) -> dict[str, Any]:
     segments: list[dict[str, Any]] = []
+    timing: list[dict[str, Any]] = []
     for part, offset in split_audio(audio_path, GEMINI_CHUNK_SECONDS, workdir):
         try:
             limit = float(ffprobe_duration(part))
         except Exception:
             limit = float(GEMINI_CHUNK_SECONDS) + 30
-        previous_end = 0.0
+        phrases: list[tuple[float, float, str]] = []
         for phrase in _gemini_chunk(key, part, language, post):
             text_value = str((phrase or {}).get("text", "")).strip() if isinstance(phrase, dict) else ""
             if not text_value:
                 continue
             try:
-                start, end = float(phrase["start"]), float(phrase["end"])
+                phrases.append((float(phrase["start"]), float(phrase["end"]), text_value))
             except (KeyError, TypeError, ValueError):
                 continue
+
+        snapped = _snapped_to_speech(phrases, part, limit, workdir) if phrases else None
+        if snapped:
+            refined, stats = snapped
+            timing.append({"offset": offset, **stats})
+            logger.info("legenda do Gemini acertada pelo áudio (pedaço que começa em %ds): %s", int(offset), describe_timing(stats))
+            for item in refined:
+                segments.append({
+                    "start": float(round(item["start"] + offset, 3)), "end": float(round(item["end"] + offset, 3)), "text": item["text"],
+                    "words": [
+                        {"word": token, "start": float(round(word_start + offset, 3)), "end": float(round(word_end + offset, 3)), "probability": 0.7}
+                        for token, word_start, word_end in item["words"]
+                    ],
+                })
+            continue
+
+        previous_end = 0.0
+        for start, end, text_value in phrases:
             # Tempos fora do pedaço ou fora de ordem são erro do modelo: encaixa depois da frase anterior.
             start = min(max(start, previous_end), max(limit - 0.2, 0.0))
             end = min(max(end, start + 0.2), limit if limit > start else start + 0.2)
+            # Frase marcada muito mais longa do que o texto dela (o Gemini incluiu o silêncio ou a música que
+            # vem depois): as palavras ficam no começo, em vez de esticadas até o fim.
+            end = min(end, start + generous_seconds(text_value))
             previous_end = end
             segments.append({
                 "start": float(round(start + offset, 3)), "end": float(round(end + offset, 3)), "text": text_value,
@@ -261,7 +306,7 @@ def transcribe_gemini(key: str, audio_path: Path, language: Optional[str], workd
             })
     if not segments:
         raise MemberTranscriptionError("gemini", "empty")
-    return {"text": " ".join(s["text"] for s in segments), "language": None, "segments": segments}
+    return {"text": " ".join(s["text"] for s in segments), "language": None, "segments": segments, "timing": timing}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
