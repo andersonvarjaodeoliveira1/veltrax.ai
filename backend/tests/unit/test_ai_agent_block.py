@@ -58,7 +58,7 @@ async def site(app, db_session, monkeypatch):
 async def test_agente_de_ia_bloqueia_a_conta_na_hora_e_encerra_a_sessao(site):
     user_id = await site.add_user()
     response = await site.post("/security/report", json={"kind": "ai_agent", "page": "/automacao", "detail": "https://chatgpt.com"}, headers=signed(user_id))
-    assert response.json() == {"ok": True, "strikes": 2, "blocked": True, "limit": 2}
+    assert response.json() == {"ok": True, "strikes": 2, "blocked": True, "limit": 2, "acknowledged": False}
     assert await site.sessions(user_id) == 0
     assert (await site.get("/security/status", headers=signed(user_id))).json()["blocked"] is True
     kinds = [event["kind"] for event in security_alerts.buffer.events]
@@ -94,3 +94,108 @@ def test_textos_dos_alertas_novos():
     for kind in ("ai_agent", "ai_probe", "ai_visit", "ai_probe_visit"):
         assert kind in security_alerts.KINDS
     assert set(security_alerts.INSTANT_BLOCK_KINDS) == {"automation", "ai_agent"}
+
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Aviso de atitude suspeita com "Entendido" e bloqueio na segunda vez (pedido do dono em 08/12).
+# Primeira ocorrência: a pessoa vê um aviso que só fecha em "Entendido". Segunda: a conta é bloqueada no servidor
+# e só o administrador libera.
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+async def report(site, user_id, kind, page="/"):
+    response = await site.post("/security/report", json={"kind": kind, "page": page}, headers=signed(user_id))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def past_the_reading_minute(db_session, user_id):
+    await db_session.execute(
+        text("UPDATE security_strikes SET warned_at = now() - interval '5 minutes', last_at = now() - interval '5 minutes' WHERE user_id = :u"),
+        {"u": user_id},
+    )
+    await db_session.commit()
+
+
+async def test_primeira_ocorrencia_avisa_e_o_aviso_fica_ate_o_entendido(site, db_session):
+    user_id = await site.add_user()
+
+    first = await report(site, user_id, "devtools_shortcut")
+    assert first == {"ok": True, "strikes": 1, "blocked": False, "limit": 2, "acknowledged": False}
+    # Recarregar a tela não some com o aviso: o servidor continua dizendo que ele não foi confirmado.
+    status = (await site.get("/security/status", headers=signed(user_id))).json()
+    assert status == {"strikes": 1, "blocked": False, "limit": 2, "acknowledged": False}
+
+    done = (await site.post("/security/ack", headers=signed(user_id))).json()
+    assert done == {"ok": True, "strikes": 1, "blocked": False, "limit": 2, "acknowledged": True}
+    assert (await site.get("/security/status", headers=signed(user_id))).json()["acknowledged"] is True
+    assert await site.sessions(user_id) == 1
+
+
+async def test_segunda_ocorrencia_bloqueia_a_conta_e_encerra_a_sessao(site, db_session):
+    user_id = await site.add_user()
+    await report(site, user_id, "devtools_shortcut")
+    await site.post("/security/ack", headers=signed(user_id))
+    await past_the_reading_minute(db_session, user_id)
+
+    second = await report(site, user_id, "copy_large")
+
+    assert second["strikes"] == 2 and second["blocked"] is True
+    assert await site.sessions(user_id) == 0
+    assert (await site.get("/security/status", headers=signed(user_id))).json()["blocked"] is True
+    kinds = [event["kind"] for event in security_alerts.buffer.drain()]
+    assert "blocked" in kinds
+
+
+async def test_o_que_a_pessoa_faz_enquanto_le_o_aviso_ainda_e_a_mesma_ocorrencia(site, db_session):
+    # Ctrl+Shift+I e, dois segundos depois, Ctrl+U: sem a folga a conta era bloqueada antes de o aviso aparecer.
+    user_id = await site.add_user()
+    await report(site, user_id, "devtools_shortcut")
+    again = await report(site, user_id, "view_source")
+    assert again["strikes"] == 1 and again["blocked"] is False
+    assert await site.sessions(user_id) == 1
+
+    # Passado o minuto, a ocorrência seguinte bloqueia, mesmo que a pessoa não tenha apertado "Entendido".
+    await past_the_reading_minute(db_session, user_id)
+    assert (await report(site, user_id, "view_source"))["blocked"] is True
+
+
+async def test_robo_nao_tem_minuto_de_folga(site):
+    user_id = await site.add_user()
+    await report(site, user_id, "devtools_shortcut")
+    assert (await report(site, user_id, "automation"))["blocked"] is True
+
+
+async def test_botao_direito_so_alerta_e_nao_conta(site):
+    user_id = await site.add_user()
+    for _ in range(3):
+        state = await report(site, user_id, "contextmenu")
+    assert state["strikes"] == 0 and state["blocked"] is False and state["acknowledged"] is False
+
+
+async def test_entendido_sem_aviso_nao_cria_nada(site, db_session):
+    user_id = await site.add_user()
+    done = (await site.post("/security/ack", headers=signed(user_id))).json()
+    assert done == {"ok": True, "strikes": 0, "blocked": False, "limit": 2, "acknowledged": False}
+    rows = (await db_session.execute(text("SELECT COUNT(*) FROM security_strikes WHERE user_id = :u"), {"u": user_id})).scalar()
+    assert rows == 0
+
+
+async def test_liberado_pelo_administrador_a_conta_volta_sem_aviso(site, db_session):
+    user_id = await site.add_user()
+    await report(site, user_id, "devtools_shortcut")
+    await past_the_reading_minute(db_session, user_id)
+    await report(site, user_id, "paste_code")
+    admin_id = await site.add_user(admin=True)
+
+    assert (await site.delete(f"/security/block/{user_id}", headers=signed(admin_id))).status_code == 200
+
+    assert (await site.get("/security/status", headers=signed(user_id))).json() == {"strikes": 0, "blocked": False, "limit": 2, "acknowledged": False}
+    # E o ciclo recomeça: a próxima ocorrência é de novo só o aviso.
+    assert (await report(site, user_id, "devtools_shortcut"))["blocked"] is False
+
+
+async def test_administrador_nao_recebe_aviso(site):
+    admin_id = await site.add_user(admin=True)
+    assert await report(site, admin_id, "devtools_shortcut") == {"ok": True, "strikes": 0, "blocked": False, "limit": 2, "acknowledged": False}

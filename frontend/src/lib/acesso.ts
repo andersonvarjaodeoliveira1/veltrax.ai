@@ -12,4 +12,4 @@ export const FEEDBACK_WHATSAPP_URL =
 
 /** Marca que o servidor põe na recusa de quem teve a conta bloqueada por atividade incomum (robô, tentativa de cópia). */
 export const BLOCKED_ACCOUNT_CODE = "CONTA_BLOQUEADA";
-export const BLOCKED_ACCOUNT_MESSAGE = "O acesso desta conta foi bloqueado por atividade incomum. Fale com o suporte no WhatsApp para liberar.";
+export const BLOCKED_ACCOUNT_MESSAGE = "O acesso desta conta foi bloqueado por atividade incomum. Fale com o administrador no WhatsApp (11) 91314-2143 para liberar.";

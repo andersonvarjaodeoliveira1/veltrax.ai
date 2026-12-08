@@ -4,26 +4,67 @@ import { SecurityWatch, automationSignal, looksAutomated } from "./security-watc
 
 afterEach(() => vi.unstubAllGlobals());
 
-function stub(sequence: { strikes: number; blocked: boolean }[]) {
+type State = { strikes: number; blocked: boolean; acknowledged?: boolean };
+
+/** Servidor de mentira: `status` é o que a conta tem ao abrir; `reports` são as respostas a cada ocorrência. */
+function stub({ status = { strikes: 0, blocked: false }, reports = [] as State[] }: { status?: State; reports?: State[] } = {}) {
   let i = 0;
+  const calls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (String(url).includes("/status")) return new Response(JSON.stringify({ strikes: 0, blocked: false, limit: 2 }));
-    const next = sequence[Math.min(i, sequence.length - 1)]; i += 1;
-    return new Response(JSON.stringify({ ok: true, ...next, limit: 2 }));
+    calls.push(String(url));
+    if (String(url).includes("/status")) return new Response(JSON.stringify({ limit: 2, acknowledged: false, ...status }));
+    if (String(url).includes("/ack")) return new Response(JSON.stringify({ ok: true, strikes: 1, blocked: false, limit: 2, acknowledged: true }));
+    const next = reports[Math.min(i, reports.length - 1)]; i += 1;
+    return new Response(JSON.stringify({ ok: true, limit: 2, acknowledged: false, ...next }));
   }));
+  return calls;
 }
 
-it("1ª tentativa mostra o aviso amarelo, 2ª bloqueia e manda falar no WhatsApp", async () => {
-  stub([{ strikes: 1, blocked: false }, { strikes: 2, blocked: true }]);
+it("1ª ocorrência abre o aviso, que só fecha em Entendido; a 2ª bloqueia e manda falar com o administrador", async () => {
+  const calls = stub({ reports: [{ strikes: 1, blocked: false }, { strikes: 2, blocked: true }] });
   render(<SecurityWatch enabled />);
   fireEvent.keyDown(document, { key: "F12" });
-  expect(await screen.findByTestId("security-warn")).toHaveTextContent("Se isso acontecer de novo");
-  await new Promise((r) => setTimeout(r, 3100));
+
+  const aviso = await screen.findByRole("alertdialog", { name: "Aviso de segurança" });
+  expect(aviso).toHaveTextContent("Atitudes suspeitas podem bloquear o seu acesso à ferramenta");
+  expect(aviso).toHaveTextContent("Se acontecer de novo, a sua conta será bloqueada");
+  // Esc e clique fora não fecham: a pessoa precisa apertar o botão.
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(aviso);
+  expect(screen.getByTestId("security-warn")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+  await waitFor(() => expect(screen.queryByTestId("security-warn")).toBeNull());
+  expect(calls.some((url) => url.includes("/api/security/ack"))).toBe(true);
+
   fireEvent.keyDown(document, { key: "u", ctrlKey: true });
   const block = await screen.findByTestId("security-block");
-  expect(block).toHaveTextContent("Atividade incomum detectada");
-  expect(screen.getByRole("link", { name: /Falar com o Anderson/ })).toHaveAttribute("href", expect.stringContaining("5511913142143"));
-}, 10000);
+  expect(block).toHaveTextContent("o seu acesso foi bloqueado");
+  expect(screen.getByRole("link", { name: /Falar com o administrador/ })).toHaveAttribute("href", expect.stringContaining("5511913142143"));
+});
+
+it("aviso que a pessoa ainda não confirmou volta ao abrir a tela", async () => {
+  stub({ status: { strikes: 1, blocked: false, acknowledged: false } });
+  render(<SecurityWatch enabled />);
+  expect(await screen.findByTestId("security-warn")).toBeInTheDocument();
+});
+
+it("aviso já confirmado não volta", async () => {
+  const calls = stub({ status: { strikes: 1, blocked: false, acknowledged: true } });
+  render(<SecurityWatch enabled />);
+  await waitFor(() => expect(calls.some((url) => url.includes("/status"))).toBe(true));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByTestId("security-warn")).toBeNull();
+});
+
+it("botão direito sozinho não abre o aviso", async () => {
+  const calls = stub({ reports: [{ strikes: 0, blocked: false }] });
+  render(<SecurityWatch enabled />);
+  fireEvent.contextMenu(document.body);
+  await waitFor(() => expect(calls.some((url) => url.includes("/report"))).toBe(true));
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByTestId("security-warn")).toBeNull();
+});
 
 it("conta já bloqueada no servidor mostra o bloqueio ao abrir", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ strikes: 2, blocked: true, limit: 2 }))));
@@ -32,7 +73,7 @@ it("conta já bloqueada no servidor mostra o bloqueio ao abrir", async () => {
 });
 
 it("administrador (enabled=false) nunca é avisado nem bloqueado", () => {
-  stub([{ strikes: 2, blocked: true }]);
+  stub({ reports: [{ strikes: 2, blocked: true }] });
   render(<SecurityWatch enabled={false} />);
   fireEvent.keyDown(document, { key: "F12" });
   expect(screen.queryByTestId("security-block")).toBeNull();

@@ -179,5 +179,5 @@ test("robô ou agente de IA é recusado; se usar a conta de um membro, a conta �
   await page.goto(outro.pathname + outro.search);
   await page.getByRole("button", { name: "Entrar agora" }).click();
   await expect(page.getByText("O acesso desta conta foi bloqueado por atividade incomum")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Chamar o suporte" })).toHaveAttribute("href", /wa\.me\/5511913142143/);
+  await expect(page.getByRole("link", { name: "Falar com o administrador" })).toHaveAttribute("href", /wa\.me\/5511913142143/);
 });

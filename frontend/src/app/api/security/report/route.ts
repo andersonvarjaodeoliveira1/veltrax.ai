@@ -18,6 +18,6 @@ export async function POST(request: Request) {
     cache: "no-store",
   });
   if (!upstream.ok) return NextResponse.json({ ok: false }, { status: 202 });
-  const data = (await upstream.json().catch(() => ({}))) as { strikes?: number; blocked?: boolean; limit?: number };
-  return NextResponse.json({ ok: true, strikes: data.strikes ?? 0, blocked: Boolean(data.blocked), limit: data.limit ?? 2 });
+  const data = (await upstream.json().catch(() => ({}))) as { strikes?: number; blocked?: boolean; limit?: number; acknowledged?: boolean };
+  return NextResponse.json({ ok: true, strikes: data.strikes ?? 0, blocked: Boolean(data.blocked), limit: data.limit ?? 2, acknowledged: Boolean(data.acknowledged) });
 }
