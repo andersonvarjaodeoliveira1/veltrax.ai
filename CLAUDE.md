@@ -258,6 +258,8 @@ O sistema é privado: nenhum robô ou assistente de IA pode ler as telas. Camada
   WhatsApp (11) 91314-2143. Depois do primeiro aviso há 1 minuto de folga (`WARNING_GRACE_SECONDS`) para a pessoa ler;
   robô e arquivo-isca não têm folga. O aviso não vence: só some quando o administrador libera a conta. Botão direito
   só gera alerta, não conta.
+  O administrador vê e libera em Admin, Atividade, "Contas avisadas e bloqueadas"
+  (`components/admin/blocked-accounts.tsx`, `GET /security/account-blocks`, liberar = `DELETE /security/block/{id}`).
 - **Dentro do app** (`SecurityWatch`, só para não administradores): `automationSignal()` confere ao abrir e a cada 5 s
   (webdriver, navegador sem tela, marcas de Selenium/Puppeteer/PhantomJS/ChromeDriver, marcações de agentes tipo
   browser-use). Não inclui marcas do Playwright, que é o que roda os testes e2e.

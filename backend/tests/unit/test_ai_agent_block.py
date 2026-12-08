@@ -199,3 +199,30 @@ async def test_liberado_pelo_administrador_a_conta_volta_sem_aviso(site, db_sess
 async def test_administrador_nao_recebe_aviso(site):
     admin_id = await site.add_user(admin=True)
     assert await report(site, admin_id, "devtools_shortcut") == {"ok": True, "strikes": 0, "blocked": False, "limit": 2, "acknowledged": False}
+
+
+async def test_administrador_ve_as_contas_avisadas_e_bloqueadas_e_libera(site, db_session):
+    avisada = await site.add_user()
+    bloqueada = await site.add_user()
+    limpa = await site.add_user()
+    admin_id = await site.add_user(admin=True)
+    await report(site, avisada, "devtools_shortcut")
+    await report(site, bloqueada, "view_source")
+    await past_the_reading_minute(db_session, bloqueada)
+    await report(site, bloqueada, "paste_code")
+
+    # Só administrador vê a lista.
+    assert (await site.get("/security/account-blocks", headers=signed(avisada))).status_code in (401, 403)
+    listed = (await site.get("/security/account-blocks", headers=signed(admin_id))).json()
+    by_id = {item["user_id"]: item for item in listed["items"]}
+    assert listed["limit"] == 2 and limpa not in by_id
+    assert by_id[avisada]["blocked"] is False and by_id[avisada]["strikes"] == 1 and by_id[avisada]["acknowledged"] is False
+    assert by_id[avisada]["kind"] == "devtools_shortcut" and by_id[avisada]["email"].endswith("@clipgringa.test")
+    assert by_id[bloqueada]["blocked"] is True and by_id[bloqueada]["kind"] == "paste_code"
+    # Bloqueadas primeiro: é quem vai chamar no WhatsApp.
+    ours = [item["user_id"] for item in listed["items"] if item["user_id"] in (avisada, bloqueada)]
+    assert ours == [bloqueada, avisada]
+
+    assert (await site.delete(f"/security/block/{bloqueada}", headers=signed(admin_id))).status_code == 200
+    after = {item["user_id"] for item in (await site.get("/security/account-blocks", headers=signed(admin_id))).json()["items"]}
+    assert bloqueada not in after and avisada in after

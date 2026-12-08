@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { PrismaClient } from "../src/generated/prisma";
-import { seed, signIn, skipTutorial } from "./helpers";
+import { seed, signIn, signInUnlockedAdmin, skipTutorial } from "./helpers";
 
 // Pedido do dono em 08/12: atitude suspeita abre um aviso que só fecha em "Entendido".
 // (A segunda ocorrência, que bloqueia a conta, é coberta nos testes do servidor: aqui ela derrubaria a
@@ -45,4 +45,25 @@ test("atitude suspeita abre o aviso, que fica até a pessoa apertar Entendido", 
   // A conta continua entrando normalmente: foi só o aviso.
   const sessao = await page.evaluate(async () => (await (await fetch("/api/auth/get-session", { cache: "no-store" })).json()) as { user?: unknown } | null);
   expect(sessao?.user ?? null).not.toBeNull();
+});
+
+test("o administrador vê a conta avisada no Admin e zera o aviso", async ({ page }) => {
+  test.setTimeout(90_000);
+  await prisma.$executeRawUnsafe(`
+    INSERT INTO security_strikes (user_id, strikes, last_kind, last_at, warned_at)
+    SELECT id, 1, 'devtools_shortcut', now(), now() FROM users WHERE email = '${seed.regular.email}'
+    ON CONFLICT (user_id) DO UPDATE SET strikes = 1, last_kind = 'devtools_shortcut', blocked_at = NULL, acknowledged_at = NULL`);
+  await signInUnlockedAdmin(page);
+  await page.goto("/admin/atividade");
+
+  const contas = page.getByTestId("blocked-accounts");
+  const linha = contas.getByRole("row").filter({ hasText: seed.regular.email });
+  await expect(linha).toContainText("Avisada, ainda não apertou Entendido");
+  await expect(linha).toContainText("Atalho das ferramentas do navegador");
+
+  await linha.getByRole("button", { name: `Zerar o aviso da conta ${seed.regular.email}` }).click();
+  await expect(contas.getByText(seed.regular.email)).toBeHidden();
+  const sobrou = await prisma.$queryRawUnsafe<{ n: bigint }[]>(
+    `SELECT COUNT(*) AS n FROM security_strikes WHERE user_id IN (SELECT id FROM users WHERE email = '${seed.regular.email}')`);
+  expect(Number(sobrou[0].n)).toBe(0);
 });

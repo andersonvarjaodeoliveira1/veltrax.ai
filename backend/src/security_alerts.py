@@ -378,6 +378,29 @@ async def status(request: Request, db: AsyncSession = Depends(get_db)):
     return await _strike_state(db, user_id)
 
 
+@router.get("/account-blocks")
+async def list_account_blocks(request: Request, db: AsyncSession = Depends(get_db)):
+    """Administrador vê as contas avisadas ou bloqueadas por atitude suspeita, para liberar quando a pessoa chamar."""
+    from .admin_auth import require_admin_user
+
+    await require_admin_user(request, db, get_config())
+    rows = (await db.execute(text(
+        """
+        SELECT s.user_id, u.email, u.name, s.strikes, s.last_kind, s.last_at, s.blocked_at, s.acknowledged_at
+        FROM security_strikes s JOIN users u ON u.id = s.user_id
+        WHERE s.strikes >= 1 OR s.blocked_at IS NOT NULL
+        ORDER BY (s.blocked_at IS NULL), s.last_at DESC
+        LIMIT 200
+        """
+    ))).all()
+    iso = lambda value: value.astimezone(timezone.utc).isoformat() if value else None  # noqa: E731
+    return {"limit": BLOCK_AT, "items": [
+        {"user_id": row[0], "email": row[1], "name": row[2], "strikes": int(row[3]), "kind": row[4], "last_at": iso(row[5]),
+         "blocked": bool(row[6]), "blocked_at": iso(row[6]), "acknowledged": bool(row[7])}
+        for row in rows
+    ]}
+
+
 @router.post("/block/{user_id}")
 async def block_by_admin(user_id: str, request: Request, db: AsyncSession = Depends(get_db)):
     """Administrador bloqueia uma conta na mão (por exemplo, a que entrou por um endereço bloqueado). Nunca outro administrador."""
