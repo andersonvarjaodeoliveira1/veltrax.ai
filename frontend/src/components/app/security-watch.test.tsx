@@ -43,6 +43,20 @@ it("1ª ocorrência abre o aviso, que só fecha em Entendido; a 2ª bloqueia e m
   expect(screen.getByRole("link", { name: /Falar com o administrador/ })).toHaveAttribute("href", expect.stringContaining("5511913142143"));
 });
 
+it("aviso novo, depois de o administrador zerar o anterior, aparece mesmo com o primeiro já fechado nesta tela", async () => {
+  stub({ reports: [{ strikes: 1, blocked: false }, { strikes: 1, blocked: false, acknowledged: false }] });
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    render(<SecurityWatch enabled />);
+    fireEvent.keyDown(document, { key: "F12" });
+    fireEvent.click(await screen.findByRole("button", { name: "Entendido" }));
+    await waitFor(() => expect(screen.queryByTestId("security-warn")).toBeNull());
+    vi.advanceTimersByTime(4000); // passa a trava de 3 s para o mesmo tipo de ocorrência
+    fireEvent.keyDown(document, { key: "F12" });
+    expect(await screen.findByTestId("security-warn")).toBeInTheDocument();
+  } finally { vi.useRealTimers(); }
+});
+
 it("aviso que a pessoa ainda não confirmou volta ao abrir a tela", async () => {
   stub({ status: { strikes: 1, blocked: false, acknowledged: false } });
   render(<SecurityWatch enabled />);

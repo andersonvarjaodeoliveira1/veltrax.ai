@@ -71,6 +71,8 @@ export function SecurityWatch({ enabled }: { enabled: boolean }) {
         .then((data: (Strikes & { ok?: boolean }) | null) => {
           if (!data || typeof data.strikes !== "number") return;
           setState({ strikes: data.strikes, blocked: Boolean(data.blocked), limit: data.limit ?? 2, acknowledged: Boolean(data.acknowledged) });
+          // Aviso novo que o servidor ainda não tem como lido (por exemplo, depois de o administrador zerar o anterior): mostra de novo.
+          if (!data.acknowledged) setDismissed(false);
         })
         .catch(() => {});
     };
