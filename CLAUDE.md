@@ -250,6 +250,16 @@ O sistema é privado: nenhum robô ou assistente de IA pode ler as telas. Camada
 - **Bloqueio de conta vale no servidor** (`security_alerts.close_sessions` + `isAccountBlocked` no gancho de sessão do
   Better Auth): as sessões caem e a conta não entra de novo até o administrador liberar (`DELETE /security/block/{id}`).
   Administrador nunca é bloqueado.
+- **Aviso com "Entendido" e bloqueio na segunda vez** (pedido do dono em 08/12): atitude suspeita dentro do app
+  (`WARNING_KINDS` em `security_alerts.py`: atalho de ferramentas do navegador, ver código-fonte, colar código, copiar
+  mais de 1.500 caracteres) abre na 1ª vez um aviso por cima da tela (`data-testid="security-warn"`), que só fecha no
+  botão "Entendido" (`POST /security/ack`, grava `security_strikes.acknowledged_at`) e volta em toda tela enquanto a
+  pessoa não apertar. A 2ª ocorrência bloqueia a conta, encerra as sessões e manda falar com o administrador no
+  WhatsApp (11) 91314-2143. Depois do primeiro aviso há 1 minuto de folga (`WARNING_GRACE_SECONDS`) para a pessoa ler;
+  robô e arquivo-isca não têm folga. O aviso não vence: só some quando o administrador libera a conta. Botão direito
+  só gera alerta, não conta.
+  O administrador vê e libera em Admin, Atividade, "Contas avisadas e bloqueadas"
+  (`components/admin/blocked-accounts.tsx`, `GET /security/account-blocks`, liberar = `DELETE /security/block/{id}`).
 - **Dentro do app** (`SecurityWatch`, só para não administradores): `automationSignal()` confere ao abrir e a cada 5 s
   (webdriver, navegador sem tela, marcas de Selenium/Puppeteer/PhantomJS/ChromeDriver, marcações de agentes tipo
   browser-use). Não inclui marcas do Playwright, que é o que roda os testes e2e.

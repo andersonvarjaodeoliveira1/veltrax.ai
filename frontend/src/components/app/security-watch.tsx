@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { isEditable, looksLikeCode, shortcutKind, type WatchKind } from "@/lib/security-watch";
 import { SECURITY_WHATSAPP_URL } from "@/lib/token-balance";
 
-type Strikes = { strikes: number; blocked: boolean; limit: number };
+type Strikes = { strikes: number; blocked: boolean; limit: number; acknowledged?: boolean };
 const SAME_KIND_MS = 3000;
 
 // Marcas que ferramentas de automação deixam na página (Selenium, Puppeteer, PhantomJS, Nightmare).
@@ -43,12 +44,13 @@ export function looksAutomated(nav: AutomationView = typeof navigator === "undef
 
 /**
  * Avisa o servidor (alerta por e-mail) quando alguém tenta abrir o código ou copiar a tela.
- * Na 1ª tentativa mostra um aviso amarelo; na 2ª (ou ao detectar um robô) a conta é bloqueada e a pessoa
- * é mandada falar com o Anderson pelo WhatsApp. O bloqueio fica guardado no servidor, não só no navegador.
+ * Na 1ª tentativa abre um aviso por cima da tela, que só fecha em "Entendido" e volta a cada tela enquanto a pessoa
+ * não apertar. Na 2ª (ou ao detectar um robô) a conta é bloqueada e a pessoa é mandada falar com o administrador
+ * pelo WhatsApp. O aviso e o bloqueio ficam guardados no servidor, não só no navegador.
  */
 export function SecurityWatch({ enabled }: { enabled: boolean }) {
-  const [state, setState] = useState<Strikes>({ strikes: 0, blocked: false, limit: 2 });
-  const [warn, setWarn] = useState(false);
+  const [state, setState] = useState<Strikes>({ strikes: 0, blocked: false, limit: 2, acknowledged: false });
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     if (!enabled) return;
@@ -68,8 +70,9 @@ export function SecurityWatch({ enabled }: { enabled: boolean }) {
         .then((r) => (r.ok ? r.json() : null))
         .then((data: (Strikes & { ok?: boolean }) | null) => {
           if (!data || typeof data.strikes !== "number") return;
-          setState({ strikes: data.strikes, blocked: Boolean(data.blocked), limit: data.limit ?? 2 });
-          if (!data.blocked && data.strikes > 0 && kind !== "contextmenu") setWarn(true);
+          setState({ strikes: data.strikes, blocked: Boolean(data.blocked), limit: data.limit ?? 2, acknowledged: Boolean(data.acknowledged) });
+          // Aviso novo que o servidor ainda não tem como lido (por exemplo, depois de o administrador zerar o anterior): mostra de novo.
+          if (!data.acknowledged) setDismissed(false);
         })
         .catch(() => {});
     };
@@ -100,6 +103,15 @@ export function SecurityWatch({ enabled }: { enabled: boolean }) {
     };
   }, [enabled]);
 
+  const understood = () => {
+    // Fecha na hora; o servidor guarda que a pessoa leu, para o aviso não voltar na próxima tela.
+    setDismissed(true);
+    void fetch("/api/security/ack", { method: "POST", keepalive: true })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: Strikes | null) => { if (data && typeof data.strikes === "number") setState((current) => ({ ...current, acknowledged: Boolean(data.acknowledged) })); })
+      .catch(() => {});
+  };
+
   if (!enabled) return null;
   if (state.blocked) {
     return (
@@ -107,18 +119,24 @@ export function SecurityWatch({ enabled }: { enabled: boolean }) {
         <div className="w-full max-w-md space-y-4 rounded-[22px] border border-[#F5B454]/60 bg-[#F5B454]/10 p-6 text-center shadow-[0_0_80px_-20px_#F5B454]">
           <span className="mx-auto grid size-12 place-items-center rounded-full bg-[#F5B454]/20 text-[#F5B454]"><TriangleAlert className="size-6" /></span>
           <h2 id="sec-block-title" className="text-lg font-semibold text-[#F5B454]">Atividade incomum detectada</h2>
-          <p className="text-sm text-foreground">Por segurança, o seu acesso foi bloqueado. Entre em contato com o <b>Anderson</b> pelo WhatsApp para entender o que aconteceu e liberar a sua conta.</p>
-          <a href={SECURITY_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center rounded-full bg-[#F5B454] px-6 py-2.5 text-sm font-semibold text-black">Falar com o Anderson · 11 91314-2143</a>
+          <p className="text-sm text-foreground">Por segurança, o seu acesso foi bloqueado. Entre em contato com o <b>administrador</b> pelo WhatsApp para entender o que aconteceu e liberar a sua conta.</p>
+          <a href={SECURITY_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center rounded-full bg-[#F5B454] px-6 py-2.5 text-sm font-semibold text-black">Falar com o administrador, (11) 91314-2143</a>
         </div>
       </div>
     );
   }
-  if (warn) {
+  if (state.strikes > 0 && !state.acknowledged && !dismissed) {
     return (
-      <div role="alert" data-testid="security-warn" className="fixed inset-x-0 top-0 z-[150] flex items-center justify-center gap-3 border-b border-[#F5B454]/60 bg-[#F5B454] px-4 py-2 text-sm font-medium text-black">
-        <TriangleAlert className="size-4 shrink-0" />
-        <span>Atividade incomum detectada. Se isso acontecer de novo, o seu acesso será bloqueado.</span>
-        <button type="button" onClick={() => setWarn(false)} className="rounded-full bg-black/15 px-3 py-0.5 text-xs">Entendi</button>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="sec-warn-title" aria-describedby="sec-warn-text" data-testid="security-warn" className="fixed inset-0 z-[190] grid place-items-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className="w-full max-w-md space-y-4 rounded-xl border bg-card p-6 text-center text-card-foreground">
+          <span className="mx-auto grid size-11 place-items-center rounded-full bg-[#F5B454]/15 text-[#F5B454]"><TriangleAlert className="size-5" /></span>
+          <h2 id="sec-warn-title" className="text-lg font-medium">Aviso de segurança</h2>
+          <div id="sec-warn-text" className="space-y-2 text-sm text-muted-foreground">
+            <p>Detectamos uma ação que não faz parte do uso normal do ClipGringa. Atitudes suspeitas podem bloquear o seu acesso à ferramenta.</p>
+            <p className="text-foreground">Se acontecer de novo, a sua conta será bloqueada e só o administrador poderá liberar.</p>
+          </div>
+          <Button type="button" autoFocus onClick={understood} className="w-full sm:w-auto sm:min-w-40">Entendido</Button>
+        </div>
       </div>
     );
   }

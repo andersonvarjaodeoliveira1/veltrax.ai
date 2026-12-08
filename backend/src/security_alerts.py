@@ -154,51 +154,70 @@ STRIKE_KINDS = ("devtools_shortcut", "view_source", "paste_code", "copy_large", 
 INSTANT_BLOCK_KINDS = ("automation", "ai_agent")
 BLOCK_AT = 2
 STRIKE_DEDUPE_SECONDS = 20
+# Atitudes dentro do app que abrem o aviso com "Entendido". Depois do primeiro aviso a pessoa tem um minuto para
+# ler: o que ela fizer nesse minuto ainda é a mesma ocorrência, não a segunda (um Ctrl+Shift+I seguido de Ctrl+U
+# não bloqueia ninguém antes de o aviso aparecer). Robô e arquivo-isca não têm essa folga.
+WARNING_KINDS = ("devtools_shortcut", "view_source", "paste_code", "copy_large")
+WARNING_GRACE_SECONDS = 60
 
 
 async def _strike_state(db: AsyncSession, user_id: str) -> dict:
-    row = (await db.execute(text("SELECT strikes, blocked_at FROM security_strikes WHERE user_id = :u"), {"u": user_id})).first()
+    row = (await db.execute(
+        text("SELECT strikes, blocked_at, acknowledged_at FROM security_strikes WHERE user_id = :u"), {"u": user_id}
+    )).first()
     strikes = int(row[0]) if row else 0
-    return {"strikes": strikes, "blocked": bool(row and row[1]), "limit": BLOCK_AT}
+    # acknowledged: a pessoa já apertou "Entendido" no aviso. Enquanto não apertar, o aviso volta a cada tela.
+    return {"strikes": strikes, "blocked": bool(row and row[1]), "limit": BLOCK_AT, "acknowledged": bool(row and row[2])}
 
 
 @router.post("/report")
 async def report(body: Report, request: Request, db: AsyncSession = Depends(get_db)):
     """O site avisa quando alguém tenta copiar o aplicativo (botão direito, F12, colar código, robô). Administradores não contam.
-    Na 2ª tentativa (ou na hora, se for robô) a conta é bloqueada e a pessoa é mandada falar com o administrador."""
+    Na 1ª tentativa a pessoa vê um aviso que só fecha em "Entendido". Na 2ª (ou na hora, se for robô) a conta é
+    bloqueada e a pessoa é mandada falar com o administrador."""
     if body.kind not in ("contextmenu",) + STRIKE_KINDS:
         raise HTTPException(status_code=400, detail="Tipo desconhecido")
     user_id = get_authenticated_user_id(request, get_config())
     row = (await db.execute(text("SELECT email, is_admin FROM users WHERE id = :u"), {"u": user_id})).first()
     if not row or row[1]:
-        return {"ok": True, "strikes": 0, "blocked": False, "limit": BLOCK_AT}
+        return {"ok": True, "strikes": 0, "blocked": False, "limit": BLOCK_AT, "acknowledged": False}
     who = row[0] or user_id
     page = body.page.split("?")[0]
     buffer.add(body.kind, who, f"{page} {body.detail}".strip(), dedupe_seconds=USER_THROTTLE_SECONDS)
     if body.kind not in STRIKE_KINDS:
         return {"ok": True, **await _strike_state(db, user_id)}
     current = (await db.execute(
-        text("SELECT strikes, blocked_at, last_at, last_kind FROM security_strikes WHERE user_id = :u"), {"u": user_id}
+        text("SELECT strikes, blocked_at, last_at, last_kind, warned_at, acknowledged_at FROM security_strikes WHERE user_id = :u"),
+        {"u": user_id},
     )).first()
     strikes = int(current[0]) if current else 0
     blocked = bool(current and current[1])
+    acknowledged = bool(current and current[5])
     if not blocked:
-        recent = bool(current and current[3] == body.kind and (datetime.now(timezone.utc) - current[2]).total_seconds() < STRIKE_DEDUPE_SECONDS)
+        now = datetime.now(timezone.utc)
+        recent = bool(current and current[3] == body.kind and (now - current[2]).total_seconds() < STRIKE_DEDUPE_SECONDS)
+        # A folga só existe quando o aviso veio de uma atitude dentro do app: quem começou pedindo arquivo-isca
+        # não está lendo aviso nenhum.
+        reading = bool(
+            current and strikes >= 1 and body.kind in WARNING_KINDS and current[3] in WARNING_KINDS and current[4]
+            and (now - current[4]).total_seconds() < WARNING_GRACE_SECONDS
+        )
         if body.kind in INSTANT_BLOCK_KINDS:
             strikes = max(strikes, BLOCK_AT)
-        elif not recent:
+        elif not recent and not reading:
             strikes += 1
         blocked = strikes >= BLOCK_AT
         await db.execute(
             text(
                 """
-                INSERT INTO security_strikes (user_id, strikes, last_kind, last_at, blocked_at)
-                VALUES (:u, :s, :k, now(), CASE WHEN :b THEN now() END)
+                INSERT INTO security_strikes (user_id, strikes, last_kind, last_at, blocked_at, warned_at)
+                VALUES (:u, :s, :k, now(), CASE WHEN :b THEN now() END, CASE WHEN :w THEN now() END)
                 ON CONFLICT (user_id) DO UPDATE SET strikes = :s, last_kind = :k, last_at = now(),
-                    blocked_at = COALESCE(security_strikes.blocked_at, CASE WHEN :b THEN now() END)
+                    blocked_at = COALESCE(security_strikes.blocked_at, CASE WHEN :b THEN now() END),
+                    warned_at = COALESCE(security_strikes.warned_at, CASE WHEN :w THEN now() END)
                 """
             ),
-            {"u": user_id, "s": strikes, "k": body.kind, "b": blocked},
+            {"u": user_id, "s": strikes, "k": body.kind, "b": blocked, "w": strikes >= 1},
         )
         if blocked:
             # O bloqueio vale no servidor, não só na tela: as sessões abertas caem e a conta não entra de novo
@@ -207,7 +226,19 @@ async def report(body: Report, request: Request, db: AsyncSession = Depends(get_
         await db.commit()
         if blocked:
             buffer.add("blocked", who, f"{page} {body.kind}", dedupe_seconds=3600)
-    return {"ok": True, "strikes": strikes, "blocked": blocked, "limit": BLOCK_AT}
+    return {"ok": True, "strikes": strikes, "blocked": blocked, "limit": BLOCK_AT, "acknowledged": acknowledged}
+
+
+@router.post("/ack")
+async def acknowledge(request: Request, db: AsyncSession = Depends(get_db)):
+    """A pessoa apertou "Entendido" no aviso de atitude suspeita. O aviso para de voltar; a próxima ocorrência bloqueia."""
+    user_id = get_authenticated_user_id(request, get_config())
+    await db.execute(
+        text("UPDATE security_strikes SET acknowledged_at = COALESCE(acknowledged_at, now()) WHERE user_id = :u AND strikes >= 1"),
+        {"u": user_id},
+    )
+    await db.commit()
+    return {"ok": True, **await _strike_state(db, user_id)}
 
 
 async def close_sessions(db: AsyncSession, user_id: str) -> None:
@@ -345,6 +376,29 @@ async def status(request: Request, db: AsyncSession = Depends(get_db)):
     """Se a conta está avisada ou bloqueada por atividade incomum (o site mostra o aviso amarelo)."""
     user_id = get_authenticated_user_id(request, get_config())
     return await _strike_state(db, user_id)
+
+
+@router.get("/account-blocks")
+async def list_account_blocks(request: Request, db: AsyncSession = Depends(get_db)):
+    """Administrador vê as contas avisadas ou bloqueadas por atitude suspeita, para liberar quando a pessoa chamar."""
+    from .admin_auth import require_admin_user
+
+    await require_admin_user(request, db, get_config())
+    rows = (await db.execute(text(
+        """
+        SELECT s.user_id, u.email, u.name, s.strikes, s.last_kind, s.last_at, s.blocked_at, s.acknowledged_at
+        FROM security_strikes s JOIN users u ON u.id = s.user_id
+        WHERE s.strikes >= 1 OR s.blocked_at IS NOT NULL
+        ORDER BY (s.blocked_at IS NULL), s.last_at DESC
+        LIMIT 200
+        """
+    ))).all()
+    iso = lambda value: value.astimezone(timezone.utc).isoformat() if value else None  # noqa: E731
+    return {"limit": BLOCK_AT, "items": [
+        {"user_id": row[0], "email": row[1], "name": row[2], "strikes": int(row[3]), "kind": row[4], "last_at": iso(row[5]),
+         "blocked": bool(row[6]), "blocked_at": iso(row[6]), "acknowledged": bool(row[7])}
+        for row in rows
+    ]}
 
 
 @router.post("/block/{user_id}")

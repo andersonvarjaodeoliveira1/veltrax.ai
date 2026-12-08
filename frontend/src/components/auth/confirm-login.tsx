@@ -56,7 +56,7 @@ export function ConfirmLogin({ token }: { token: string }) {
       {problem ? (
         <p role="alert" className="mt-4 text-sm text-[#DC2626]">
           {problem === "too_many" ? "Muitas tentativas. Espere alguns minutos e tente de novo." : detail || "Não foi possível entrar agora. Tente de novo em instantes."}
-          {support ? <> <a href={FEEDBACK_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2">Chamar o suporte</a></> : null}
+          {support ? <> <a href={FEEDBACK_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2">Falar com o administrador</a></> : null}
         </p>
       ) : null}
       <p className="mt-8 text-sm text-[#525252]">Não pediu este link? É só fechar esta página.</p>

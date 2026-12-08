@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, AlertTriangle, Loader2 } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
+import { BlockedAccounts } from "@/components/admin/blocked-accounts";
 import { BlockedAddresses } from "@/components/admin/blocked-addresses";
 
 type Totals = Record<string, { last_24h: number; period: number }>;
@@ -101,6 +102,7 @@ export default function AdminActivityPage() {
           </div>
         </>
       ) : null}
+      <BlockedAccounts />
       <BlockedAddresses />
     </div>
   );

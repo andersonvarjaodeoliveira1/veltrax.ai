@@ -130,7 +130,7 @@ export function SignIn() {
         {message ? (
           <p role="alert" className="text-sm text-[#DC2626]">
             {message}
-            {blocked ? <> <a href={FEEDBACK_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2">Chamar o suporte</a></> : null}
+            {blocked ? <> <a href={FEEDBACK_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-2">Falar com o administrador</a></> : null}
           </p>
         ) : null}
         <button type="submit" disabled={busy} className={primary}>
