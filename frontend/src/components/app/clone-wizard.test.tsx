@@ -567,6 +567,33 @@ it("sends the objects the member wants in every take", async () => {
   expect(calls[0].body.objects).toEqual([{ name: "bandeira dos EUA", place: "Na parede", position: "side" }]);
 });
 
+it("com o vídeo modelo lido, mostra o que a IA viu e manda junto o que muda nas variações", async () => {
+  const calls = mockApi();
+  const user = userEvent.setup();
+  const visual = { gender: "woman", person: "woman in her 30s", outfit: "plain t-shirt", outfit_color: "white", setting: "small bright kitchen", framing: "handheld selfie", action: "lifts a jar",
+    style: "raw UGC", setting_pt: "cozinha pequena e clara", framing_pt: "selfie, do peito para cima", action_pt: "levanta um pote", person_pt: "mulher de uns 30 anos, camiseta branca" };
+  window.localStorage.setItem("gv-clonagem-v2", JSON.stringify({ sceneCount: 3, step: 2, reference: "x".repeat(30), scenes, visual, variationMode: "roulette" }));
+  render(<CloneWizard />);
+  await user.click(await screen.findByRole("button", { name: "Gerar variações" }));
+  await screen.findByText(/Ideia 1/);
+  // Sem escolha guardada, começa trocando só a pessoa; a Roleta não pede cenário novo porque o cenário é o do modelo.
+  expect(calls[0].body.visual).toMatchObject({ setting: "small bright kitchen", framing: "handheld selfie" });
+  expect(calls[0].body.swap).toEqual(["person"]);
+  expect(String(calls[0].body.changes)).not.toMatch(/mude o cenário/);
+});
+
+it("sem vídeo modelo lido, a modelagem segue como antes (não manda leitura nem escolha)", async () => {
+  const calls = mockApi();
+  const user = userEvent.setup();
+  window.localStorage.setItem("gv-clonagem-v2", JSON.stringify({ sceneCount: 3, step: 2, reference: "x".repeat(30), scenes, variationMode: "roulette" }));
+  render(<CloneWizard />);
+  await user.click(await screen.findByRole("button", { name: "Gerar variações" }));
+  await screen.findByText(/Ideia 1/);
+  expect(calls[0].body.visual).toBeUndefined();
+  expect(calls[0].body.swap).toBeUndefined();
+  expect(String(calls[0].body.changes)).toMatch(/mude o cenário/);
+});
+
 it("does not ask for the video again once it was sent, and offers to retry", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "Could not create the captions. Try again." }), { status: 502 })));
   window.localStorage.setItem("gv-clonagem-view-v2", "simple");

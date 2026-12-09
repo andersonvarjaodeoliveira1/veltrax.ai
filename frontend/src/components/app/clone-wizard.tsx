@@ -7,7 +7,7 @@ import { PolicyNotice } from "@/components/app/policy-notice";
 import { checkPolicy, policySignature } from "@/lib/shopee-policy";
 import { LinkVideo } from "@/components/app/link-video";
 import { ShopeeImport } from "@/components/app/shopee-import";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SENT_KEY, TOUCH_KEY } from "@/lib/clone-keys";
 import { defaultKeyword, keywordsFor, translateKeyword } from "@/lib/clone-language";
 import { JoinGuide } from "@/components/app/join-guide";
@@ -25,7 +25,8 @@ import { ReferenceSummary } from "@/components/app/reference-summary";
 import { clearMemory, readMemory, writeMemory } from "@/lib/client-memory";
 import { RunPlanCard } from "@/components/app/run-plan";
 import { ManualOptions, variationHint, type EntryMode, type VariationMode } from "@/components/app/manual-options";
-import { PresenterChoice, useReferenceGender, type Presenter } from "@/components/app/presenter-choice";
+import { PresenterChoice, type Presenter } from "@/components/app/presenter-choice";
+import { DEFAULT_SWAP, ModelLookChoice, useModelLook, type ModelVisual, type SwapAxis } from "@/components/app/model-look";
 import { useSession } from "@/lib/auth-client";
 import { ADMIN_WHATSAPP_URL } from "@/lib/token-balance";
 import { flowUploadInfo } from "@/lib/flow-upload";
@@ -42,6 +43,8 @@ type Avatar = { id: string; name: string; look: string };
 type Scene = { what: string; line: string };
 type Variation = { title: string; avatar: string; look: string; setting: string; summary: string };
 type Prompts = { prompts: string[] };
+/** Com o vídeo modelo lido e o cenário fora do que muda, o cenário das variações é o do modelo (a Roleta não troca). */
+const keepsModelSetting = (proj: { visual?: ModelVisual; swap?: SwapAxis[] }) => !!proj.visual && !(proj.swap ?? DEFAULT_SWAP).includes("setting");
 type Mix = { hooks: string[]; bodies: string[]; ctas: string[] };
 type Project = {
   step: number;
@@ -49,6 +52,9 @@ type Project = {
   notes: string;
   changes: string;
   variationMode?: VariationMode;
+  /** O que a IA viu no vídeo modelo (cenário, enquadramento, gestos, pessoa) e o que o membro marcou para mudar nas variações. */
+  visual?: ModelVisual;
+  swap?: SwapAxis[];
   ownCopy?: string;
   copySource?: "video" | "own" | "describe";
   product: string;
@@ -330,7 +336,8 @@ async function callStage(stage: Stage, proj: Project): Promise<{ items?: unknown
       own_copy: proj.copySource === "own" && (proj.ownCopy ?? "").trim().length >= 20,
       copy_brief: proj.copySource === "describe" && (proj.ownCopy ?? "").trim().length >= 20,
       notes: proj.notes,
-      changes: [proj.changes ?? "", variationHint(proj.variationMode)].filter(Boolean).join(" | ").slice(0, 900),
+      changes: [proj.changes ?? "", variationHint(keepsModelSetting(proj) && (proj.variationMode === "roulette" || proj.variationMode === "combined") ? undefined : proj.variationMode)].filter(Boolean).join(" | ").slice(0, 900),
+      ...(proj.visual ? { visual: proj.visual, swap: proj.swap ?? DEFAULT_SWAP } : {}),
       product: proj.product,
       product_info: proj.productInfo,
       product_look: proj.productLook,
@@ -1207,7 +1214,18 @@ clearTarget();
   // "Conectar ao Flow"; ela vira o padrão aqui e pode ser trocada neste projeto.
   // O vídeo anexado fica só nesta sessão (para mostrar os quadros); a copy dele já fica no projeto.
   const [refFile, setRefFile] = useState<File | null>(null);
-  const refGender = useReferenceGender(refFile);
+  // Uma leitura só dos quadros do vídeo modelo: quem aparece (mulher ou homem) e o formato visual (cenário, enquadramento, gestos).
+  const modelLook = useModelLook(refFile);
+  const refGender = useMemo(() => ({ gender: modelLook.gender, reading: modelLook.reading }), [modelLook.gender, modelLook.reading]);
+  // Vídeo novo: a leitura antiga sai enquanto a nova não chega; quando chega, começa trocando só a pessoa.
+  useEffect(() => {
+    if (!refFile) return;
+    setP((cur) => {
+      if (modelLook.reading) return cur.visual ? { ...cur, visual: undefined } : cur;
+      if (!modelLook.visual || cur.visual === modelLook.visual) return cur;
+      return { ...cur, visual: modelLook.visual, swap: cur.swap ?? DEFAULT_SWAP };
+    });
+  }, [modelLook.reading, modelLook.visual, refFile]);
   // O vídeo novo muda quem aparece: a escolha volta ao padrão (manter) e passa a ser a pessoa vista no vídeo.
   useEffect(() => { if (refFile) setP((cur) => ((cur.presenter ?? "") === refGender.gender ? cur : { ...cur, presenter: refGender.gender })); }, [refGender.gender, refFile]);
   const [speech, setSpeech] = useState<"ok" | "nospeech">("ok");
@@ -1615,6 +1633,7 @@ clearTarget();
 
         {!ready && (showPanel(0) || showPanel(2)) && (refFile || p.reference.trim()) && <ReferenceSummary file={refFile} transcript={p.reference} reading={busy === "upload"} noSpeech={speech === "nospeech"} photos={productPhotos} />}
         {!ready && (showPanel(0) || showPanel(2)) && refFile && p.avatarMode !== "own" && <PresenterChoice detected={refGender.gender} reading={refGender.reading} value={p.presenter ?? ""} onChange={(value) => patch({ presenter: value })} />}
+        {!ready && (showPanel(0) || showPanel(2)) && !modelLook.reading && <ModelLookChoice visual={p.visual ?? null} value={p.swap ?? DEFAULT_SWAP} onChange={(value) => patch({ swap: value })} />}
 
         {!ready && !working && askProduct && (
           <section aria-label="Produto" className="space-y-4 rounded-[18px] border border-[#A98BFF]/40 bg-card p-5">
@@ -2043,6 +2062,7 @@ clearTarget();
               <LinkVideo onFile={(file) => void readReference(file)} disabled={working} />
               {(refFile || p.reference.trim()) && <ReferenceSummary file={refFile} transcript={p.reference} reading={busy === "upload"} noSpeech={speech === "nospeech"} photos={productPhotos} />}
               {refFile && p.avatarMode !== "own" && <PresenterChoice detected={refGender.gender} reading={refGender.reading} value={p.presenter ?? ""} onChange={(value) => patch({ presenter: value })} />}
+              {!modelLook.reading && <ModelLookChoice visual={p.visual ?? null} value={p.swap ?? DEFAULT_SWAP} onChange={(value) => patch({ swap: value })} />}
               <Field label="Transcrição do vídeo (ou descreva o que acontece)" hint="Preenchida sozinha ao escolher o vídeo. Você pode editar ou colar o texto direto.">
                 <textarea value={p.reference} onChange={(event) => patch({ reference: event.target.value })} rows={5} maxLength={4000} className={inputClass} />
               </Field>
