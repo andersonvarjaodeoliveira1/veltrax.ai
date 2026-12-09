@@ -180,6 +180,82 @@ def _text(value: Any, limit: int) -> str:
     return _clip(" ".join(str(value or "").split()), limit)
 
 
+# ---- modelar pelo vídeo: o que a IA viu nos quadros do vídeo modelo e o que o membro quer trocar ----
+# O membro marca o que muda nas variações: a pessoa, a cor da roupa, o cenário. O que não marcou fica igual ao modelo.
+# O formato (enquadramento, gestos, clima) fica igual ao modelo sempre.
+SWAP_AXES = ("person", "outfit", "setting")
+VISUAL_FIELDS = {"person": 300, "outfit": 120, "outfit_color": 40, "setting": 300, "framing": 200, "action": 300, "style": 200,
+                 "setting_pt": 160, "framing_pt": 160, "action_pt": 200, "person_pt": 160}
+OUTFIT_COLORS = ("white", "black", "navy blue", "beige", "olive green", "light pink", "grey", "burgundy", "light blue", "mustard yellow", "brown", "lilac")
+
+
+def _visual_in(raw: Any) -> dict[str, str]:
+    """A leitura do vídeo modelo como o site devolve. Vazio quando o vídeo não foi lido (vale o comportamento antigo)."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {key: _text(raw.get(key), limit) for key, limit in VISUAL_FIELDS.items()}
+    gender = str(raw.get("gender") or "")
+    out["gender"] = gender if gender in ("woman", "man") else ""
+    return out if any(out[key] for key in ("setting", "framing", "action")) else {}
+
+
+def _swap_in(raw: Any) -> list[str] | None:
+    """O que muda nas variações. None = o membro não escolheu (projeto antigo): nada fica travado, só o formato."""
+    return [axis for axis in SWAP_AXES if axis in raw] if isinstance(raw, list) else None
+
+
+def _chosen(ctx: dict[str, Any]) -> bool:
+    return bool(ctx.get("visual")) and ctx.get("swap") is not None
+
+
+def _keeps_setting(ctx: dict[str, Any]) -> bool:
+    """Cenário não marcado: todas as variações são filmadas no cenário do vídeo modelo."""
+    return _chosen(ctx) and "setting" not in ctx["swap"] and bool(ctx["visual"].get("setting"))
+
+
+def _keeps_person(ctx: dict[str, Any]) -> bool:
+    """Pessoa não marcada: fica o mesmo tipo de pessoa do modelo. Não vale com avatares do membro nem se ele pediu o outro gênero."""
+    if not _chosen(ctx) or "person" in ctx["swap"] or not ctx["visual"].get("person") or ctx.get("mode") == "own":
+        return False
+    return not ctx.get("presenter") or not ctx["visual"].get("gender") or ctx["presenter"] == ctx["visual"]["gender"]
+
+
+def _keeps_outfit(ctx: dict[str, Any]) -> bool:
+    """Cor da roupa não marcada: a roupa do modelo (peça e cor) fica igual."""
+    return _chosen(ctx) and "outfit" not in ctx["swap"] and bool(ctx["visual"].get("outfit")) and ctx.get("mode") != "own"
+
+
+def _clothes(visual: dict[str, str], color: str | None = None) -> str:
+    tone = visual.get("outfit_color") if color is None else color
+    return " ".join(x for x in (tone, visual.get("outfit")) if x)
+
+
+def _visual_block(ctx: dict[str, Any]) -> str:
+    """O formato visual do vídeo modelo, para todas as etapas escreverem um vídeo parecido. Vazio sem leitura."""
+    visual = ctx.get("visual") or {}
+    if not visual:
+        return ""
+    rows = [f"- {name}: {value}" for name, value in (("Framing and camera", visual.get("framing")), ("What happens on screen, in order", visual.get("action")),
+                                                      ("Mood and style", visual.get("style")), ("Setting", visual.get("setting")),
+                                                      ("Type of person", visual.get("person")), ("Clothes", _clothes(visual))) if value]
+    keep = ["Keep the same framing, camera distance and angle, the same kind of gestures and actions in the same order, and the same mood in every scene."]
+    if _chosen(ctx):
+        if _keeps_setting(ctx):
+            keep.append("SETTING LOCKED: every variation and every scene is filmed in the setting above, described with those same words (same place, background, light and visible objects).")
+        elif "setting" in ctx["swap"]:
+            keep.append("SETTING CHANGES: each variation is filmed in a different everyday setting, never the one above, with the same framing.")
+        if _keeps_person(ctx):
+            keep.append("PERSON LOCKED: every variation shows the type of person above, described with those same words (same age range, hair, skin tone and build).")
+        elif "person" in ctx["swap"]:
+            keep.append("PERSON CHANGES: each variation has a clearly different person from the type above.")
+        if _keeps_outfit(ctx):
+            keep.append(f"CLOTHES LOCKED: in every variation the person wears {_clothes(visual)}, written with those same words.")
+        elif "outfit" in ctx["swap"] and visual.get("outfit"):
+            keep.append(f"CLOTHES COLOR CHANGES: the same piece of clothing ({visual['outfit']}) in a different color in each variation, never {visual.get('outfit_color') or 'the original color'}.")
+    return ("MODEL VIDEO (what was seen in frames of the video being modelled). The new video is original but must look like the same FORMAT, "
+            "so it keeps what made the model work. Never copy a real person's identity, a logo or readable text:\n" + "\n".join(rows) + "\n" + " ".join(keep))
+
+
 def _context(data: dict[str, Any], need_cta: bool = False) -> dict[str, Any]:
     reference = _text(data.get("reference"), 4000)
     notes = _text(data.get("notes"), 600)
@@ -232,6 +308,8 @@ def _context(data: dict[str, Any], need_cta: bool = False) -> dict[str, Any]:
         "avatars": avatars,
         "objects": objects,
         "changes": _text(data.get("changes"), 600),
+        "visual": _visual_in(data.get("visual")),
+        "swap": _swap_in(data.get("swap")),
         "own_copy": own_copy,
         "copy_brief": copy_brief,
         "mode": mode,
@@ -447,6 +525,8 @@ def _changes_block(ctx: dict[str, Any]) -> str:
 
 async def stage_scenes(ctx: dict[str, Any], model: Any = None) -> list[dict[str, str]]:
     prompt = f"Reference transcript:\n{ctx['reference'] or '(not provided)'}\n\nNotes about the video:\n{ctx['notes'] or '(none)'}"
+    if _visual_block(ctx):
+        prompt += "\n\n" + _visual_block(ctx) + "\nWrite what happens in each scene following what happens on screen in the model video, in the same order."
     if _changes_block(ctx):
         prompt += "\n\n" + _changes_block(ctx)
     n = ctx["scene_count"]
@@ -494,6 +574,8 @@ async def stage_variations(ctx: dict[str, Any], scenes: list[dict[str, str]], mo
     if ctx.get("presenter") and ctx["mode"] != "own":
         who = "woman" if ctx["presenter"] == "woman" else "man"
         prompt += f"\n\nPRESENTER (mandatory): every avatar is a {who}. The names and the looks must all be a {who}'s, in every variation."
+    if _visual_block(ctx):
+        prompt += "\n\n" + _visual_block(ctx)
     if _changes_block(ctx):
         prompt += "\n\n" + _changes_block(ctx)
     items: list[dict[str, str]] = []
@@ -501,8 +583,26 @@ async def stage_variations(ctx: dict[str, Any], scenes: list[dict[str, str]], mo
         out = await _run(VARIATIONS_SYSTEM if attempt == 0 else VARIATIONS_SYSTEM + f"\nIMPORTANT: return EXACTLY {count} items.", _Variations, prompt, model)
         items = _variation_items(out)
         if len(items) >= count:
-            return items[:count]
+            return _lock_to_model(ctx, items[:count])
     raise _incomplete(len(items), count, "variations")
+
+
+def _lock_to_model(ctx: dict[str, Any], items: list[dict[str, str]]) -> list[dict[str, str]]:
+    """O que o membro não marcou para trocar fica igual ao vídeo modelo em todas as variações, mesmo que a IA tenha mexido."""
+    visual = ctx.get("visual") or {}
+    if _keeps_setting(ctx):
+        place = visual.get("setting_pt") or visual["setting"]
+        items = [{**item, "setting": _text(place, 160)} for item in items]
+    if _keeps_person(ctx):
+        # Mesma pessoa em todas: a roupa fica igual, ou só a cor muda, uma cor por variação e nunca a do modelo.
+        recolor = "outfit" in ctx["swap"] and bool(visual.get("outfit"))
+        colors = [c for c in OUTFIT_COLORS if c != (visual.get("outfit_color") or "").lower()]
+        out = []
+        for index, item in enumerate(items):
+            clothes = _clothes(visual, colors[index % len(colors)]) if recolor else _clothes(visual)
+            out.append({**item, "look": _text(visual["person"] + (f", wearing {clothes}" if clothes else ""), 300)})
+        items = out
+    return items
 
 
 def _variation_items(out: Any) -> list[dict[str, str]]:
@@ -557,14 +657,14 @@ async def _scene_prompts(system: str, scenes: list[dict[str, str]], variations: 
 
 async def stage_images(ctx: dict[str, Any], scenes: list[dict[str, str]], variations: list[dict[str, str]], model: Any = None):
     product = _product_block(ctx)
-    return await _scene_prompts(images_system(len(scenes), bool(product)) + (ctx.get("camera_note") or ""), scenes, variations, None, model, product, extra="\n\n".join(x for x in (_object_block(ctx), _changes_block(ctx)) if x))
+    return await _scene_prompts(images_system(len(scenes), bool(product)) + (ctx.get("camera_note") or ""), scenes, variations, None, model, product, extra="\n\n".join(x for x in (_visual_block(ctx), _object_block(ctx), _changes_block(ctx)) if x))
 
 
 async def stage_videos(ctx: dict[str, Any], scenes: list[dict[str, str]], variations: list[dict[str, str]], lines: list[list[str]], model: Any = None):
     product = _product_block(ctx)
     language = ctx.get("language", "pt-BR")
     lines = [[apply_speech_law(line, language) for line in row] for row in lines]
-    return await _scene_prompts(videos_system(len(scenes), bool(product), bool(ctx.get("structured"))) + lang_note(ctx) + SPEECH_LAW + (ctx.get("delivery") or ""), scenes, variations, lines, model, product, verbatim=bool(ctx.get("structured")), extra="\n\n".join(x for x in (_object_block(ctx), _changes_block(ctx)) if x))
+    return await _scene_prompts(videos_system(len(scenes), bool(product), bool(ctx.get("structured"))) + lang_note(ctx) + SPEECH_LAW + (ctx.get("delivery") or ""), scenes, variations, lines, model, product, verbatim=bool(ctx.get("structured")), extra="\n\n".join(x for x in (_visual_block(ctx), _object_block(ctx), _changes_block(ctx)) if x))
 
 
 @router.post("/generate")
@@ -711,6 +811,62 @@ async def person_look(request: Request, db: AsyncSession = Depends(get_db)):
     out = await _run_parts(PERSON_LOOK_SYSTEM, _Person, parts)
     gender = out.gender.strip().lower() if out.gender else ""
     return {"age": _text(out.age, 20), "look": _text(out.look, 300), "gender": gender if gender in ("woman", "man") else ""}
+
+
+class _ModelLook(BaseModel):
+    gender: str = Field(default="", description='"woman" or "man" for the apparent gender of the person on screen, empty if unclear or no person is visible')
+    person: str = Field(default="", description="English, 15-30 words: the TYPE of person (apparent age range, hair, skin tone, build). Do NOT describe the clothes here. Empty if no adult person is visible")
+    outfit: str = Field(default="", description="English, up to 12 words: the clothes WITHOUT the color (for example: plain crew-neck t-shirt). Empty if no person is visible")
+    outfit_color: str = Field(default="", description="English, one or two words: the main color of the clothes")
+    setting: str = Field(default="", description="English, 20-40 words: where it is filmed, background, light, objects and props visible")
+    framing: str = Field(default="", description="English, 10-25 words: camera (selfie, handheld, tripod, POV), distance (close-up, medium, wide), angle")
+    action: str = Field(default="", description="English, 15-40 words: what happens on screen across the frames, in order: gestures, objects shown, movement")
+    style: str = Field(default="", description="English, 8-20 words: mood and energy, visual style, whether there is text on screen")
+    setting_pt: str = Field(default="", description="Brazilian Portuguese, up to 15 words: where it is filmed")
+    framing_pt: str = Field(default="", description="Brazilian Portuguese, up to 15 words: how it is framed")
+    action_pt: str = Field(default="", description="Brazilian Portuguese, up to 25 words: what happens on screen, in order")
+    person_pt: str = Field(default="", description="Brazilian Portuguese, up to 15 words: the type of person and the clothes with the color")
+
+
+MODEL_LOOK_SYSTEM = f"""You look at frames taken in order from ONE short video that a creator wants to model: they will make their own original video in the same visual FORMAT.
+Describe only what is visible, so a new original video can be filmed in a similar way: the setting, the framing and camera, what happens on screen in order, the mood and style, and the type of person.
+The person is described as a TYPE (apparent age range, hair, skin tone, build), never as an individual. The clothes go in their own fields: the piece without the color, and the color.
+Never say who the person is, never guess a name, never mention brand names, logos or readable text. If no adult person is clearly visible, leave person and gender empty and describe the rest.
+Fill the English fields for the prompts and the short Brazilian Portuguese fields for the creator to read.
+{SAFETY}"""
+
+MAX_LOOK_FRAMES = 6
+
+
+@router.post("/video-look")
+async def video_look(request: Request, db: AsyncSession = Depends(get_db)):
+    """Lê até 6 quadros do vídeo modelo e devolve o formato visual (cenário, enquadramento, o que acontece, clima e tipo de pessoa).
+    É o que deixa a modelagem trocar só a pessoa ou só o cenário. Os quadros não são guardados."""
+    user_id = await _user_id(request, db)
+    from ...integrations import load_user_keys
+    from ...usage import get_balance, set_server_blocked, set_usage_user
+
+    await load_user_keys(db, user_id)
+    set_usage_user(user_id)
+    set_server_blocked((await get_balance(db, user_id))["exhausted"])
+    form = await request.form()
+    frames = [item for item in form.getlist("images") if hasattr(item, "read")][:MAX_LOOK_FRAMES]
+    if not frames:
+        raise HTTPException(status_code=400, detail="Send at least one frame")
+    from pydantic_ai import BinaryContent
+
+    parts: list[Any] = [f"These are {len(frames)} frames of the video, in order. Describe its visual format."]
+    for frame in frames:
+        data = await frame.read()
+        if len(data) > MAX_PHOTO_BYTES * 3:
+            raise HTTPException(status_code=413, detail="Each frame can have up to 15 MB")
+        fixed = await asyncio.to_thread(_normalize_photo, data, 768)
+        if not fixed:
+            raise HTTPException(status_code=400, detail="Send PNG, JPG or WebP frames")
+        parts.append(BinaryContent(data=fixed[0], media_type=fixed[1]))
+    _check_script_rate(user_id)
+    out = await _run_parts(MODEL_LOOK_SYSTEM, _ModelLook, parts)
+    return {"visual": _visual_in(out.model_dump())}
 
 
 # ---- saved influencer chats (kept in the database; deleting only hides them, admins can restore) ----

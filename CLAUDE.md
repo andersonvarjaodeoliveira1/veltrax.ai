@@ -271,6 +271,28 @@ O sistema é privado: nenhum robô ou assistente de IA pode ler as telas. Camada
 Limite conhecido: um assistente que roda dentro do Chrome da própria pessoa (extensão que lê a tela ou tira print) usa
 o navegador e a sessão dela e não tem como ser distinguido com certeza.
 
+## Modelar pelo vídeo (trocar só a pessoa, a cor da roupa ou o cenário)
+
+Pedido do dono em 08/12 (feedback de membro: "o vídeo ficou bem diferente do vídeo modelo"). Antes a modelagem só ouvia o
+vídeo modelo (transcrição) e inventava a pessoa e o cenário de cada variação. Agora ela também olha o vídeo:
+
+- **Leitura:** `useModelLook` (`components/app/model-look.tsx`) tira 6 quadros do vídeo modelo no navegador e chama
+  `POST /multiplier/clone/video-look` (`clone_plan.py`, `MODEL_LOOK_SYSTEM`). Volta o formato visual: cenário, enquadramento,
+  o que acontece, clima, tipo de pessoa, roupa e cor (em inglês para os prompts, em português para a tela) e o gênero
+  (a mesma leitura alimenta o `PresenterChoice`; o assistente não chama mais `person-look`). Os quadros não são guardados.
+  A pessoa é descrita como tipo, nunca identificada.
+- **Escolha do membro:** `ModelLookChoice` mostra "O que eu vi no vídeo modelo" e três marcações de o que muda nas
+  variações: Pessoa, Cor da roupa, Cenário (`Project.visual` e `Project.swap`; padrão: só Pessoa). O que não está marcado
+  fica igual ao modelo. Enquadramento, gestos e clima seguem o modelo sempre.
+- **Servidor:** `visual` e `swap` entram no contexto (`_visual_in`, `_swap_in`). `_visual_block` vai para os prompts de
+  cenas, variações, imagens e vídeos. `_lock_to_model` trava no resultado, sem depender da IA: cenário igual ao do
+  modelo em todas as variações, mesma pessoa e mesma roupa, ou a mesma roupa numa cor diferente por variação
+  (`OUTFIT_COLORS`, nunca a cor do modelo). Não trava a pessoa com "Meus avatares" nem se o membro pediu o outro gênero.
+- **Sem leitura** (vídeo sem quadro legível, projeto antigo, IA fora do ar): nada é enviado e vale o comportamento antigo.
+  Com o cenário travado, a dica da Roleta ("mude o cenário") não é enviada.
+- **Limite:** a imagem ainda nasce de descrição em texto, então fica parecida, não idêntica. Usar o próprio quadro do
+  modelo como base no Flow exigiria versão nova da extensão.
+
 ## Popup de sugestões (WhatsApp do dono)
 
 Pedido do dono em 30/11: `components/app/suggestion-popup.tsx` (montado no `app-shell`, para todos os usuários) abre sozinho
