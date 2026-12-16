@@ -269,6 +269,9 @@ def create_app(
 
     app.include_router(media_router)
     app.include_router(feedback_router)
+    from .api.routes.member_feedback import router as member_feedback_router
+
+    app.include_router(member_feedback_router)
     app.include_router(billing_router)
     app.include_router(api_keys_router)
     from .api.routes.integrations import router as integrations_router, usage_router, flow_router

@@ -22,6 +22,8 @@ class EmailContent:
     subject: str
     html: str
     text: str
+    # Para onde vai a resposta de quem recebe (o feedback de um membro responde direto para ele).
+    reply_to: Optional[str] = None
 
 
 class SesEmailService:
@@ -62,6 +64,7 @@ class SesEmailService:
         return client.send_email(
             FromEmailAddress=self.from_email,
             Destination={"ToAddresses": [recipient]},
+            **({"ReplyToAddresses": [content.reply_to]} if content.reply_to else {}),
             Content={
                 "Simple": {
                     "Subject": {"Data": content.subject, "Charset": "UTF-8"},
@@ -78,6 +81,8 @@ class SesEmailService:
         message["Subject"] = content.subject
         message["From"] = self.smtp_from or self.smtp_user
         message["To"] = recipient
+        if content.reply_to:
+            message["Reply-To"] = content.reply_to
         message.set_content(content.text)
         message.add_alternative(content.html, subtype="html")
         context = ssl.create_default_context()
@@ -101,7 +106,7 @@ class SesEmailService:
     def _write_outbox(self, folder: Path, recipient: str, content: EmailContent) -> dict:
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / f"{int(time.time() * 1000)}-{uuid4().hex[:8]}.json"
-        target.write_text(json.dumps({"to": recipient, "subject": content.subject, "text": content.text, "html": content.html}, ensure_ascii=False), encoding="utf-8")
+        target.write_text(json.dumps({"to": recipient, "subject": content.subject, "text": content.text, "html": content.html, **({"reply_to": content.reply_to} if content.reply_to else {})}, ensure_ascii=False), encoding="utf-8")
         return {"provider": "outbox", "to": recipient}
 
     async def send_email(self, recipient: str, content: EmailContent) -> dict:

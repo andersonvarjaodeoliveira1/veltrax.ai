@@ -1,4 +1,7 @@
-/** Popup de sugestões (pedido do dono em 30/11): o membro escreve o que melhorar e o que está com problema e manda pelo WhatsApp do dono. */
+/**
+ * Popup de sugestões (pedido do dono em 30/11): o membro escreve o que melhorar e o que está com problema.
+ * Desde 16/12 o envio vai para o e-mail do dono (o servidor guarda e encaminha); o WhatsApp ficou como segunda opção.
+ */
 
 export const SUGGESTION_WHATSAPP = "5511913142143";
 /** Guarda até quando o popup fica quieto neste navegador (milissegundos). */
@@ -7,7 +10,7 @@ export const OPEN_SUGGESTION_EVENT = "cg-abrir-sugestao";
 /** Os testes e2e desligam a abertura automática para o popup não cobrir as outras telas. */
 export const SUGGESTION_AUTO = process.env.NEXT_PUBLIC_SUGGESTION_POPUP !== "off";
 
-export const SUGGESTION_MAX = 700;
+export const SUGGESTION_MAX = 1500;
 /** Depois de "Agora não" o popup volta em uma semana; depois de enviar, em 15 dias. */
 export const SNOOZE_LATER_DAYS = 7;
 export const SNOOZE_SENT_DAYS = 15;
@@ -38,4 +41,21 @@ export function suggestionMessage({ improve, problem, email }: { improve: string
 
 export function suggestionWhatsAppUrl(fields: { improve: string; problem: string; email?: string }): string {
   return `https://wa.me/${SUGGESTION_WHATSAPP}?text=${encodeURIComponent(suggestionMessage(fields))}`;
+}
+
+export type SuggestionFields = { improve: string; problem: string; email?: string; source?: "popup" | "pagina"; page?: string; site?: string };
+
+/** Manda o feedback para o servidor, que guarda e envia para o e-mail do dono. Devolve a mensagem de erro, ou "" se deu certo. */
+export async function sendSuggestion(fields: SuggestionFields): Promise<string> {
+  try {
+    const response = await fetch("/api/member-feedback", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...fields, improve: fields.improve.trim(), problem: fields.problem.trim() }),
+    });
+    if (response.ok) return "";
+    const data = (await response.json().catch(() => ({}))) as { detail?: unknown };
+    return typeof data.detail === "string" ? data.detail : "Não deu para enviar agora. Tente de novo em instantes.";
+  } catch {
+    return "Não deu para enviar agora. Confira a internet e tente de novo.";
+  }
 }
