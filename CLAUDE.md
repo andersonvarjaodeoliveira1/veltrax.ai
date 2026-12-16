@@ -293,14 +293,27 @@ vídeo modelo (transcrição) e inventava a pessoa e o cenário de cada variaç�
 - **Limite:** a imagem ainda nasce de descrição em texto, então fica parecida, não idêntica. Usar o próprio quadro do
   modelo como base no Flow exigiria versão nova da extensão.
 
-## Popup de sugestões (WhatsApp do dono)
+## Feedback dos membros (popup e página, vai para o e-mail do dono)
 
-Pedido do dono em 30/11: `components/app/suggestion-popup.tsx` (montado no `app-shell`, para todos os usuários) abre sozinho
-12 s depois de a pessoa entrar, com dois campos ("O que podemos melhorar?" e "Alguma coisa está com problema?"). O botão
-"Enviar pelo WhatsApp" é um link `wa.me/5511913142143` com o texto pronto (`lib/suggestion.ts`); nada é gravado no servidor.
-Volta em 7 dias depois de "Agora não" e em 15 dias depois de enviar (`localStorage` `cg-sugestao-ate`). Espera o tutorial da
-conta nova e não abre por cima de outra janela. O evento `cg-abrir-sugestao` abre na hora. Nos testes e2e a abertura
-automática fica desligada por `NEXT_PUBLIC_SUGGESTION_POPUP=off` (`playwright.config.ts`).
+Pedido do dono em 30/11 (popup) e em 16/12 (mandar para o e-mail dele): `components/app/suggestion-popup.tsx` (montado no
+`app-shell`, para todos os usuários) abre sozinho 12 s depois de a pessoa entrar, com dois campos ("O que podemos
+melhorar?" e "Alguma coisa está com problema?"). "Enviar feedback" chama `POST /api/member-feedback` (`lib/suggestion.ts`,
+`sendSuggestion`), que repassa para o servidor (`POST /member-feedback`, `backend/src/api/routes/member_feedback.py`):
+o texto fica guardado em `member_feedback` e segue por e-mail para o dono (`FEEDBACK_EMAIL`, padrão
+`contatoafilink@gmail.com`), com Reply-To do membro (`EmailContent.reply_to`). Se o e-mail falhar, o feedback continua
+guardado (`emailed_at` vazio). Limite de 5 envios por hora por conta (ou por endereço, sem conta) e de 40 por hora para todos os visitantes sem conta juntos. O link "Prefiro mandar
+pelo WhatsApp" (`wa.me/5511913142143`, texto pronto) ficou como segunda opção.
+
+- **Página pública `/feedback`** (`components/feedback/feedback-form.tsx`): mesmo formulário, sem login, com e-mail
+  opcional. É para onde aponta o botão dos e-mails de pedido de feedback enviados aos assinantes (modelos
+  `clipgringa_feedback_usa` e `clipgringa_feedback_ativos` na base da Gringatools; o sistema de e-mail de lá não aceita
+  link `mailto:`). Com sessão aberta vale o e-mail da conta, nunca o digitado. Tem campo-isca contra robô. Nenhum dado
+  pessoal vai em parâmetro de endereço.
+- **Popup:** volta em 7 dias depois de "Agora não" e em 15 dias depois de enviar (`localStorage` `cg-sugestao-ate`). Espera
+  o tutorial da conta nova e não abre por cima de outra janela. O evento `cg-abrir-sugestao` abre na hora. Nos testes e2e
+  a abertura automática fica desligada por `NEXT_PUBLIC_SUGGESTION_POPUP=off` (`playwright.config.ts`); os e-mails caem em
+  `e2e/.outbox` (`e2e/feedback-por-email.spec.ts`).
+- A rota antiga `POST /feedback` (Discord, do projeto original) continua existindo e não é usada pelo popup.
 
 ## Creator (affiliate) program
 
