@@ -116,6 +116,17 @@ async def test_limite_de_envios_por_hora_por_conta_e_por_endereco(site):
     assert len(await site.rows()) == member_feedback.RATE_MAX + 1
 
 
+async def test_teto_para_todos_os_visitantes_sem_conta_juntos(site, monkeypatch):
+    monkeypatch.setattr(member_feedback, "ANONYMOUS_RATE_MAX", 3)
+    for number in range(3):
+        assert (await site.post("/member-feedback", headers=signed("site"), json={"improve": "Ideia", "ip": f"203.0.113.{number}"})).status_code == 200
+    barrado = await site.post("/member-feedback", headers=signed("site"), json={"improve": "Ideia", "ip": "203.0.113.50"})
+    assert barrado.status_code == 429 and "muitos feedbacks" in barrado.json()["detail"]
+    # Quem tem conta continua conseguindo enviar.
+    user_id = await site.add_user()
+    assert (await site.post("/member-feedback", headers=signed(user_id), json={"improve": "Ideia"})).status_code == 200
+
+
 def test_limite_esquece_depois_da_janela():
     member_feedback._recent.clear()
     for _ in range(member_feedback.RATE_MAX):

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { clientIp } from "@/lib/ip-block";
 import { fetchBackend } from "@/server/backend-api";
 import { getServerSession } from "@/server/session";
 
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
   if (clip(body.site, 200).trim()) return NextResponse.json({ ok: true });
 
   const session = await getServerSession();
-  const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim().slice(0, 64);
+  const ip = clientIp(request.headers).slice(0, 64);
   const upstream = await fetchBackend("/member-feedback", {
     method: "POST",
     userId: session?.user?.id ?? "site",

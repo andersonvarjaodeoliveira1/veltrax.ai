@@ -301,7 +301,7 @@ melhorar?" e "Alguma coisa está com problema?"). "Enviar feedback" chama `POST 
 `sendSuggestion`), que repassa para o servidor (`POST /member-feedback`, `backend/src/api/routes/member_feedback.py`):
 o texto fica guardado em `member_feedback` e segue por e-mail para o dono (`FEEDBACK_EMAIL`, padrão
 `contatoafilink@gmail.com`), com Reply-To do membro (`EmailContent.reply_to`). Se o e-mail falhar, o feedback continua
-guardado (`emailed_at` vazio). Limite de 5 envios por hora por conta (ou por endereço, sem conta). O link "Prefiro mandar
+guardado (`emailed_at` vazio). Limite de 5 envios por hora por conta (ou por endereço, sem conta) e de 40 por hora para todos os visitantes sem conta juntos. O link "Prefiro mandar
 pelo WhatsApp" (`wa.me/5511913142143`, texto pronto) ficou como segunda opção.
 
 - **Página pública `/feedback`** (`components/feedback/feedback-form.tsx`): mesmo formulário, sem login, com e-mail

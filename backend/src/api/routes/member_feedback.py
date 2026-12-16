@@ -32,6 +32,8 @@ MAX_TEXT = 1500
 # No máximo 5 envios por hora por conta (ou por endereço, sem conta): feedback de verdade não passa disso.
 RATE_MAX = 5
 RATE_WINDOW_SECONDS = 3600
+# Sem conta o endereço pode ser trocado a cada envio: um teto para todos os visitantes juntos protege a caixa do dono.
+ANONYMOUS_RATE_MAX = 40
 EMAIL_RE = re.compile(r"^[^@\s]{1,100}@[^@\s]{1,150}\.[^@\s]{2,30}$")
 
 _recent: dict[str, list[float]] = {}
@@ -42,10 +44,10 @@ def feedback_recipient() -> str:
     return (os.getenv("FEEDBACK_EMAIL") or "").strip() or DEFAULT_FEEDBACK_EMAIL
 
 
-def allowed(key: str, now: float | None = None) -> bool:
+def allowed(key: str, now: float | None = None, limit: int = RATE_MAX) -> bool:
     now = time.monotonic() if now is None else now
     hits = [stamp for stamp in _recent.get(key, []) if now - stamp < RATE_WINDOW_SECONDS]
-    if len(hits) >= RATE_MAX:
+    if len(hits) >= limit:
         _recent[key] = hits
         return False
     hits.append(now)
@@ -105,6 +107,8 @@ async def submit_member_feedback(body: FeedbackBody, request: Request, db: Async
 
     if not allowed(user_id or f"ip:{body.ip.strip() or 'sem-endereco'}"):
         raise HTTPException(status_code=429, detail="Você já enviou vários feedbacks agora há pouco. Tente de novo mais tarde.")
+    if not user_id and not allowed("visitantes", limit=ANONYMOUS_RATE_MAX):
+        raise HTTPException(status_code=429, detail="Recebemos muitos feedbacks agora há pouco. Tente de novo mais tarde.")
 
     feedback_id = str(uuid4())
     page = body.page.split("?")[0][:200]
