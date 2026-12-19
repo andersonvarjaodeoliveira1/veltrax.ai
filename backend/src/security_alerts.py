@@ -41,9 +41,13 @@ KINDS = {
     "ai_probe_visit": "alguém sem conta pediu um arquivo que só robôs de IA procuram (recusado)",
     "blocked": "conta bloqueada por atividade incomum (2 tentativas)",
     "ip_blocked": "alguém sem conta pediu um arquivo que só robôs de IA procuram (endereço bloqueado)",
+    "probe_visit": "alguém sem conta pediu um arquivo que só invasor procura, como .env ou .git (recusado)",
+    "source_probe_visit": "alguém sem conta pediu vários arquivos de código do site em menos de 1 minuto (recusado)",
+    "ip_blocked_probe": "alguém sem conta pediu um arquivo que só invasor procura, como .env ou .git (endereço bloqueado)",
+    "ip_blocked_source": "alguém sem conta pediu vários arquivos de código do site em menos de 1 minuto (endereço bloqueado)",
     "ip_blocked_manual": "endereço bloqueado pelo administrador",
-    "ip_admin": "alguém pediu um arquivo-isca de um endereço que um administrador usa (endereço não bloqueado)",
-    "blocked_by_ip": "conta bloqueada: entrou pelo endereço que pediu o arquivo-isca dos robôs",
+    "ip_admin": "pedido de robô ou de invasor vindo de um endereço que um administrador usa (endereço não bloqueado)",
+    "blocked_by_ip": "conta bloqueada: entrou pelo endereço que a proteção contra robôs bloqueou",
     "blocked_manual": "conta bloqueada pelo administrador",
     "scanner": "ferramenta de varredura bloqueada",
     "probe": "tentou acessar um caminho de sondagem",
@@ -226,6 +230,13 @@ async def report(body: Report, request: Request, db: AsyncSession = Depends(get_
         await db.commit()
         if blocked:
             buffer.add("blocked", who, f"{page} {body.kind}", dedupe_seconds=3600)
+            from . import owner_alerts
+
+            reason = KINDS.get(body.kind, body.kind).replace(" (conta bloqueada)", "")
+            await owner_alerts.notify(db, "\n".join([
+                "🚫 ClipGringa: conta bloqueada", f"Conta: {who}", f"Motivo: {reason}" + (f" ({page})" if page else ""),
+                "As sessões foram encerradas. Para liberar: Admin, Atividade, Contas avisadas e bloqueadas.",
+                f"Quando: {datetime.now(BRT):%d/%m %H:%M}"]), f"cg-conta:{user_id}:{owner_alerts.today()}")
     return {"ok": True, "strikes": strikes, "blocked": blocked, "limit": BLOCK_AT, "acknowledged": acknowledged}
 
 
@@ -257,16 +268,43 @@ class Visit(BaseModel):
     detail: str = Field(default="", max_length=120)
 
 
+# Pedidos sem conta que bloqueiam o endereço (18/12: além da isca, arquivo de invasor e caça ao código do site).
+# Nos três casos as contas que entraram pelo endereço são bloqueadas junto (até IP_BLOCK_MAX_ACCOUNTS) e perdem o acesso.
+IP_BLOCK_VISITS = {"ai_probe_visit": "ip_blocked", "probe_visit": "ip_blocked_probe", "source_probe_visit": "ip_blocked_source"}
+VISIT_REASONS = {
+    "ai_probe_visit": "pediu o arquivo-isca que só robô de IA procura",
+    "probe_visit": "pediu um arquivo que só invasor procura",
+    "source_probe_visit": "pediu vários arquivos de código do site em menos de 1 minuto",
+}
+
+
+def ip_block_message(ip: str, visit_kind: str, page: str, agent: str, members: list[dict], accounts_blocked: int) -> str:
+    """Texto do aviso no Telegram: o que foi bloqueado, por quê e de quem é a conta, quando há uma."""
+    lines = ["🚫 ClipGringa: endereço bloqueado", f"Endereço: {ip}", f"Motivo: {VISIT_REASONS.get(visit_kind, visit_kind)} ({page})" if page else f"Motivo: {VISIT_REASONS.get(visit_kind, visit_kind)}"]
+    if agent:
+        lines.append(f"Navegador: {agent}")
+    if members:
+        shown = [f"{account['email'] or account['user_id']} ({'conta bloqueada' if account['blocked'] or accounts_blocked else 'conta não bloqueada'})" for account in members[:6]]
+        lines.append("Contas que entraram por este endereço: " + ", ".join(shown) + (" e outras" if len(members) > 6 else ""))
+        if not accounts_blocked and not all(account["blocked"] for account in members):
+            lines.append("Muita gente usa este endereço, então as contas não foram bloqueadas sozinhas. Para bloquear: Admin, Atividade.")
+    else:
+        lines.append("Nenhuma conta entrou por este endereço: é um visitante sem login, não dá para saber o e-mail.")
+    lines.append(f"Quando: {datetime.now(BRT):%d/%m %H:%M}")
+    return "\n".join(lines)
+
+
 @router.post("/visit")
 async def visit(body: Visit, request: Request, db: AsyncSession = Depends(get_db)):
     """O site avisa quando recusa um robô ou assistente de IA que chegou sem conta (um alerta por origem a cada 10 min).
     Quem pediu o arquivo-isca tem o endereço bloqueado: sem conta, é a única coisa que dá para bloquear."""
-    if body.kind not in ("ai_visit", "ai_probe_visit"):
+    if body.kind != "ai_visit" and body.kind not in IP_BLOCK_VISITS:
         raise HTTPException(status_code=400, detail="Tipo desconhecido")
     get_authenticated_user_id(request, get_config())
-    detail = f"{body.page.split('?')[0]} {body.detail}".strip()
+    page = body.page.split("?")[0]
+    detail = f"{page} {body.detail}".strip()
     blocked, kind, accounts_blocked = False, body.kind, 0
-    if body.kind == "ai_probe_visit":
+    if body.kind in IP_BLOCK_VISITS:
         from . import ip_blocks
 
         if ip_blocks.normalize(body.ip) is not None:
@@ -277,7 +315,7 @@ async def visit(body: Visit, request: Request, db: AsyncSession = Depends(get_db
                 kind = "ip_admin"
             else:
                 await ip_blocks.block(db, body.ip, body.kind, detail)
-                blocked, kind = True, "ip_blocked"
+                blocked, kind = True, IP_BLOCK_VISITS[body.kind]
                 if members and len(members) <= ip_blocks.MAX_AUTO_ACCOUNTS:
                     for account in members:
                         if not account["blocked"]:
@@ -289,6 +327,12 @@ async def visit(body: Visit, request: Request, db: AsyncSession = Depends(get_db
                 names = ", ".join((account["email"] or account["user_id"]) for account in members[:4])
                 state = "bloqueadas" if accounts_blocked or all(account["blocked"] for account in members) else "não bloqueadas, confira no Admin"
                 detail = f"contas neste endereço ({state}): {names}{' e outras' if len(members) > 4 else ''} · {detail}"
+            if blocked:
+                from . import owner_alerts
+
+                address = ip_blocks.normalize(body.ip) or body.ip
+                await owner_alerts.notify(db, ip_block_message(address, body.kind, page, body.detail, members, accounts_blocked),
+                                          f"cg-ip:{address}:{owner_alerts.today()}")
     buffer.add(kind, body.ip or "desconhecido", detail, dedupe_seconds=USER_THROTTLE_SECONDS)
     return {"ok": True, "blocked": blocked, "accounts_blocked": accounts_blocked}
 

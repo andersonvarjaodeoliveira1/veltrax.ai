@@ -11,6 +11,7 @@ temp/
 frontend/e2e/.seed.json
 frontend/e2e/.member-base.json
 frontend/e2e/.outbox/
+frontend/e2e/.telegram/
 frontend/playwright-report/
 frontend/test-results/
 

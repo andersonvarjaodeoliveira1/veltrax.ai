@@ -43,6 +43,17 @@ export function isHostileRequest(pathname: string, userAgent: string | null): bo
   return false;
 }
 
+/**
+ * Pedidos de invasor que, além de recusados, bloqueiam o endereço (18/12): "sondagem" é arquivo que só invasor
+ * procura (.env, .git, wp-admin); "codigo" é caça ao código do site (.map, .ts), que só bloqueia quando vêm vários.
+ */
+export function probeReason(pathname: string): "sondagem" | "codigo" | null {
+  if (LEGAL_PAGES.test(pathname)) return null;
+  if (PROBE_PATHS.test(pathname)) return "sondagem";
+  if (SOURCE_PROBE.test(pathname)) return "codigo";
+  return null;
+}
+
 const COMMON_BROWSER = /^Mozilla\/5\.0 \((?:Windows|Macintosh|X11|Linux|iPhone|iPad|Android)/;
 
 /** Quem lê o robots.txt e os textos legais sem ser um navegador comum (é assim que os verificadores da Meta chegam). */
@@ -78,6 +89,18 @@ async function blockedByIp(request: NextRequest): Promise<NextResponse | null> {
   return new NextResponse(blockedIpPage(ip), { status: 403, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
 }
 
+/** Desvia o pedido para a rota que registra quem foi e recusa, com a marca que só o middleware sabe pôr. */
+function divert(request: NextRequest, token: string, reason: string) {
+  const headers = new Headers(request.headers);
+  headers.set("x-cg-guard", token);
+  headers.set("x-cg-motivo", reason);
+  headers.set("x-cg-caminho", request.nextUrl.pathname.slice(0, 120));
+  const target = request.nextUrl.clone();
+  target.pathname = AGENT_LOG_PATH;
+  target.search = "";
+  return NextResponse.rewrite(target, { request: { headers } });
+}
+
 export async function middleware(request: NextRequest) {
   const userAgent = request.headers.get("user-agent");
   // Robô ou agente de IA (declarado no User-Agent, assinado, ou pedindo arquivo que só robô procura): o pedido é
@@ -89,19 +112,15 @@ export async function middleware(request: NextRequest) {
     // O pedido já desviado volta a passar por aqui: com a marca certa, segue para a rota de registro.
     if (request.nextUrl.pathname === AGENT_LOG_PATH && request.headers.get("x-cg-guard") === token) return NextResponse.next();
     note("recusado", request);
-    const headers = new Headers(request.headers);
-    headers.set("x-cg-guard", token);
-    headers.set("x-cg-motivo", ai);
-    headers.set("x-cg-caminho", request.nextUrl.pathname.slice(0, 120));
-    const target = request.nextUrl.clone();
-    target.pathname = AGENT_LOG_PATH;
-    target.search = "";
-    return NextResponse.rewrite(target, { request: { headers } });
+    return divert(request, token, ai);
   }
   const blocked = await blockedByIp(request);
   if (blocked) return blocked;
   if (isHostileRequest(request.nextUrl.pathname, userAgent)) {
     note("recusado", request);
+    // Arquivo de invasor ou caça ao código: a rota de registro recusa do mesmo jeito e bloqueia o endereço.
+    const probe = probeReason(request.nextUrl.pathname);
+    if (probe) return divert(request, await guardToken(), probe);
     return new NextResponse("Forbidden", { status: 403, headers: { "Cache-Control": "no-store" } });
   }
   if (isLegalProbe(request.nextUrl.pathname, userAgent)) note("legal", request);

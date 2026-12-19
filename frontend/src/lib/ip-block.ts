@@ -4,7 +4,7 @@
 // Este arquivo roda no middleware: nada de módulos do Node aqui.
 
 export const ADMIN_WHATSAPP = "5511913142143";
-export const BLOCKED_IP_MESSAGE = "Acesso bloqueado pela proteção contra robôs do ClipGringa. Fale com o administrador para liberar.";
+export const BLOCKED_IP_MESSAGE = "Acesso bloqueado pela proteção contra robôs do ClipGringa. Fale com o administrador no WhatsApp (11) 91314-2143 para liberar.";
 
 const IP_SHAPE = /^[0-9a-f:.]{3,45}$/i;
 
@@ -46,7 +46,7 @@ a:focus-visible{outline:2px solid #EDEDED;outline-offset:2px}
 <main>
 <h1>Acesso bloqueado</h1>
 <p>A proteção contra robôs do ClipGringa bloqueou este endereço de internet${safe ? ` (<strong>${safe}</strong>)` : ""}.</p>
-<p>Se você é assinante e isso foi um engano, fale com o administrador pelo WhatsApp para liberar o acesso.</p>
+<p>Se você é assinante e isso foi um engano, fale com o administrador pelo WhatsApp <strong>(11) 91314-2143</strong> para liberar o acesso.</p>
 <a href="${adminWhatsAppUrl(safe || "desconhecido")}" rel="noopener noreferrer">Falar com o administrador</a>
 </main>
 </body>

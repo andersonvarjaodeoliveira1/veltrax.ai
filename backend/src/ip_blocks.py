@@ -24,7 +24,7 @@ REFRESH_SECONDS = 30
 # Um endereço dividido por muita gente (operadora de celular, empresa) não serve para apontar uma conta:
 # acima deste número de contas, nenhuma é bloqueada sozinha; o administrador decide no Admin.
 MAX_AUTO_ACCOUNTS = int(os.getenv("IP_BLOCK_MAX_ACCOUNTS", "3"))
-MESSAGE = "Acesso bloqueado pela proteção contra robôs do ClipGringa. Fale com o administrador para liberar."
+MESSAGE = "Acesso bloqueado pela proteção contra robôs do ClipGringa. Fale com o administrador no WhatsApp (11) 91314-2143 para liberar."
 
 
 def normalize(ip: str) -> str | None:
