@@ -6,6 +6,7 @@ vi.mock("@/server/session", () => ({ getServerSession: async () => session.value
 vi.mock("@/server/backend-api", () => ({ fetchBackend: backend }));
 
 import { guardToken } from "@/lib/ai-agents";
+import { resetSourceProbes } from "@/lib/source-probe";
 import { GET, POST } from "./route";
 
 const call = async (headers: Record<string, string>, handler = GET) =>
@@ -43,5 +44,39 @@ describe("registro de robôs e agentes de IA", () => {
   it("recusa mesmo se o registro falhar", async () => {
     backend.mockRejectedValueOnce(new Error("fora do ar"));
     expect((await call({ "x-cg-motivo": "agente_ia", "user-agent": "GPTBot" })).status).toBe(403);
+  });
+
+  it("arquivo de invasor sem conta: manda bloquear o endereço na primeira vez", async () => {
+    const response = await call({ "x-cg-motivo": "sondagem", "x-cg-caminho": "/.env", "user-agent": "Mozilla/5.0 Chrome/134 Kestrel/1.0", "x-forwarded-for": "34.96.39.61, 10.0.0.1" });
+    expect(response.status).toBe(403);
+    expect(sent()).toEqual({ path: "/security/visit", userId: "site", body: { kind: "probe_visit", ip: "34.96.39.61", page: "/.env", detail: "Mozilla/5.0 Chrome/134 Kestrel/1.0" } });
+  });
+
+  it("arquivo de invasor com conta: conta como tentativa da conta, igual à isca", async () => {
+    session.value = { user: { id: "membro-3" } };
+    await call({ "x-cg-motivo": "sondagem", "x-cg-caminho": "/.git/config", "user-agent": "Mozilla/5.0 Chrome/134" });
+    expect(sent()).toMatchObject({ path: "/security/report", userId: "membro-3", body: { kind: "ai_probe", page: "/.git/config" } });
+  });
+
+  it("caça ao código: quatro pedidos só são recusados; o quinto em menos de um minuto manda bloquear o endereço", async () => {
+    resetSourceProbes();
+    const hunt = (index: number, ip = "203.0.113.50") => call({ "x-cg-motivo": "codigo", "x-cg-caminho": `/_next/static/chunks/${index}.js.map`, "user-agent": "Mozilla/5.0 Chrome/134", "x-forwarded-for": ip });
+    for (let index = 0; index < 4; index++) expect((await hunt(index)).status).toBe(403);
+    expect((await hunt(9, "203.0.113.51")).status).toBe(403);  // outro endereço tem a conta dele
+    expect(backend).not.toHaveBeenCalled();
+    expect((await hunt(4)).status).toBe(403);
+    expect(sent().body).toEqual({ kind: "source_probe_visit", ip: "203.0.113.50", page: "/_next/static/chunks/4.js.map", detail: "Mozilla/5.0 Chrome/134" });
+  });
+
+  it("caça ao código com conta: só recusa (pode ser o navegador com as ferramentas abertas)", async () => {
+    resetSourceProbes();
+    session.value = { user: { id: "membro-4" } };
+    for (let index = 0; index < 8; index++) expect((await call({ "x-cg-motivo": "codigo", "x-cg-caminho": `/${index}.js.map`, "x-forwarded-for": "203.0.113.60" })).status).toBe(403);
+    expect(backend).not.toHaveBeenCalled();
+  });
+
+  it("motivo que não existe (nem nome herdado de objeto) é só recusado", async () => {
+    expect((await call({ "x-cg-motivo": "constructor" })).status).toBe(403);
+    expect(backend).not.toHaveBeenCalled();
   });
 });

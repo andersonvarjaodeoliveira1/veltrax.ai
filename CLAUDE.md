@@ -232,7 +232,7 @@ O sistema é privado: nenhum robô ou assistente de IA pode ler as telas. Camada
 - **Sem conta, bloqueia o endereço (IP)** (pedido do dono em 03/12): quem pede um arquivo-isca sem sessão tem o IP
   gravado em `blocked_ips` (`backend/src/ip_blocks.py`, chamado pelo `POST /security/visit` com `ai_probe_visit`; só
   endereço público, nunca rede interna). O middleware do site recusa esse IP em todas as telas com a página "Acesso
-  bloqueado", que manda falar com o administrador pelo WhatsApp (`lib/ip-block.ts`; a lista vem de
+  bloqueado", que manda falar com o administrador pelo WhatsApp (11) 91314-2143 (`lib/ip-block.ts`; a lista vem de
   `GET /security/blocked-ips`, guardada por `IP_BLOCK_CACHE_SECONDS`, 30 s), e a API recusa com 403 `ip_blocked`
   (`security_guard`, lista em memória recarregada a cada 30 s). Ficam abertos os textos legais, o `robots.txt`, os avisos
   de pagamento (`/api/billing/webhook`, `/api/billing/revenuecat-webhook`) e, na API, `/health` e `/facebook/webhook`.
@@ -240,6 +240,22 @@ O sistema é privado: nenhum robô ou assistente de IA pode ler as telas. Camada
   se declara no User-Agent continua recusado pedido a pedido, sem bloquear o IP. Admin, Atividade lista, bloqueia na
   mão e libera (`components/admin/blocked-addresses.tsx`, `/api/admin/ip-blocks`); o servidor não deixa o
   administrador bloquear o próprio endereço.
+- **Arquivo de invasor e caça ao código também bloqueiam o endereço** (pedido do dono em 18/12, depois de um robô de
+  varredura pedir `/.env` e 30 mapas de código antes de tocar na isca): `probeReason()` no middleware separa
+  "sondagem" (`PROBE_PATHS`: `.env`, `.git`, `wp-admin` e parecidos, bloqueia na primeira vez) e "codigo"
+  (`SOURCE_PROBE`: `.map`, `.ts`; só bloqueia com 5 pedidos do mesmo endereço em 1 minuto, `lib/source-probe.ts`, porque
+  um pedido só pode ser o navegador com as ferramentas abertas). Os dois são desviados para `/api/security/agente`, que
+  chama `POST /security/visit` com `probe_visit` ou `source_probe_visit` (`IP_BLOCK_VISITS` em `security_alerts.py`).
+  Vale a mesma regra da isca: endereço de administrador não é bloqueado e as contas ligadas (até 3) caem junto. Com
+  sessão, a sondagem conta como `ai_probe` (aviso e depois bloqueio) e a caça ao código é só recusada. Ferramenta de
+  varredura reconhecida pelo User-Agent continua recusada pedido a pedido.
+- **Aviso no Telegram do dono** (pedido em 18/12): todo bloqueio de endereço ou de conta dispara na hora
+  `owner_alerts.notify` (`backend/src/owner_alerts.py`), com o motivo, o endereço e os e-mails das contas que entraram
+  por ele (sem conta ligada, o aviso diz que é visitante sem login). O pedido vai assinado com a chave Ed25519 da
+  conferência de assinatura para a função `clipgringa-alerta` da base da Gringatools
+  (`supabase/functions/clipgringa-alerta`), que envia por `public.acesso_alerta` aos administradores do painel; o
+  token do Telegram nunca vem para este servidor. Um aviso por endereço ou conta por dia. `OWNER_ALERT_URL=off`
+  desliga. No e2e os avisos caem em `e2e/.telegram`.
 - **Quem estava naquele endereço** (pedido do dono em 03/12): a cada sessão aberta o site grava o IP da conta em
   `account_ips` (`recordAccountIp`, gancho `session.create.after` do Better Auth). `ip_blocks.linked_accounts` junta
   esse histórico com as sessões abertas. Quando a isca bloqueia um endereço: até `IP_BLOCK_MAX_ACCOUNTS` (3) contas

@@ -14,6 +14,8 @@ from sqlalchemy.pool import NullPool
 os.environ.setdefault("MEMBER_KEY_REQUIRED", "false")
 # O autoteste da chave própria chama as APIs de verdade ao subir: nunca nos testes.
 os.environ.setdefault("KEY_SELFTEST", "false")
+# O aviso de bloqueio no Telegram do dono passa pela base de verdade: nunca nos testes (test_owner_alerts.py liga com transporte falso).
+os.environ.setdefault("OWNER_ALERT_URL", "off")
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:

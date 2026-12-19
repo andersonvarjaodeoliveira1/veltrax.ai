@@ -9,6 +9,8 @@ type Item = { ip: string; reason: string; detail: string; hits: number; blocked_
 
 const REASON: Record<string, string> = {
   ai_probe_visit: "Pediu um arquivo que só robô procura",
+  probe_visit: "Pediu um arquivo que só invasor procura",
+  source_probe_visit: "Pediu vários arquivos de código do site",
   ip_blocked_manual: "Bloqueado por você",
 };
 const when = (value: string | null) => (value ? new Date(value).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");

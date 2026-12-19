@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { mkdir, rm, writeFile } from "fs/promises";
 import { createServer } from "http";
 import path from "path";
@@ -17,10 +17,22 @@ async function startMemberBase() {
   await rm(outbox, { recursive: true, force: true });
   await mkdir(outbox, { recursive: true });
   await writeFile(statePath, "{}");
+  // Avisos de bloqueio que em produção vão para o Telegram do dono: aqui ficam em arquivo, para os testes lerem.
+  const telegram = path.join(process.cwd(), "e2e", ".telegram");
+  await rm(telegram, { recursive: true, force: true });
+  await mkdir(telegram, { recursive: true });
+  let alerts = 0;
   const server = createServer((request, response) => {
     let raw = "";
     request.on("data", (chunk) => { raw += chunk; });
     request.on("end", () => {
+      if (request.url === "/alerta") {
+        const signed = Boolean(request.headers["x-cg-signature"]);
+        if (signed) writeFileSync(path.join(telegram, `${Date.now()}-${alerts++}.json`), raw);
+        response.writeHead(signed ? 200 : 401, { "Content-Type": "application/json" });
+        response.end(JSON.stringify(signed ? { ok: true, enviado: true } : { ok: false, erro: "assinatura" }));
+        return;
+      }
       const state = existsSync(statePath) ? (JSON.parse(readFileSync(statePath, "utf8") || "{}") as Record<string, unknown>) : {};
       const emails = ((JSON.parse(raw || "{}") as { emails?: string[] }).emails ?? []);
       const resultados = Object.fromEntries(emails.map((email) => [email, state[email] ?? { ativo: false, motivo: "nao_e_membro" }]));

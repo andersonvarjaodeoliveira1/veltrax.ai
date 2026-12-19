@@ -225,3 +225,78 @@ async def test_bloqueio_sem_prazo_pedido_pelo_dono_continua_sem_prazo(site):
     assert await ip_blocks.refresh(site.db) == 2 and guard.blocked_ips == {"209.101.217.112", "57.141.20.7"}
     refused = await site.get("/radar/status", headers={"x-forwarded-for": "57.141.20.7", "user-agent": "Mozilla/5.0"})
     assert refused.status_code == 403 and refused.json()["code"] == "ip_blocked"
+
+
+# Pedido do dono em 18/12: além da isca, bloquear quem pede arquivo de invasor ou caça o código, e avisar no Telegram.
+@pytest.fixture()
+def telegram(monkeypatch):
+    """Liga o aviso do dono com envio de mentira e devolve o que seria mandado para o Telegram."""
+    from src import owner_alerts
+
+    sent: list[tuple[str, str]] = []
+
+    async def fake_send(key, text, dedupe, **_):
+        sent.append((text, dedupe))
+        return True
+
+    monkeypatch.setenv("OWNER_ALERT_URL", "https://base.exemplo/functions/v1/clipgringa-alerta")
+    monkeypatch.setattr(owner_alerts, "send", fake_send)
+
+    async def read():
+        await owner_alerts.drain()
+        return list(sent)
+
+    return read
+
+
+@pytest.mark.parametrize("kind,alert,reason", [
+    ("probe_visit", "ip_blocked_probe", "pediu um arquivo que só invasor procura (/.env)"),
+    ("source_probe_visit", "ip_blocked_source", "pediu vários arquivos de código do site em menos de 1 minuto (/_next/static/chunks/4.js.map)"),
+])
+async def test_arquivo_de_invasor_e_caca_ao_codigo_bloqueiam_o_endereco_e_avisam_no_telegram(site, telegram, kind, alert, reason):
+    page = "/.env" if kind == "probe_visit" else "/_next/static/chunks/4.js.map"
+    answer = await site.post("/security/visit", json={"kind": kind, "ip": BOT, "page": page, "detail": "Chrome/134 Kestrel/1.0"}, headers=signed("site"))
+    assert answer.json() == {"ok": True, "blocked": True, "accounts_blocked": 0}
+    assert BOT in guard.blocked_ips
+    assert (await site.db.execute(text("SELECT reason FROM blocked_ips WHERE ip = :ip"), {"ip": BOT})).scalar() == kind
+    assert security_alerts.buffer.events[-1]["kind"] == alert and alert in security_alerts.KINDS
+
+    ((message, dedupe),) = await telegram()
+    assert message.splitlines()[0] == "🚫 ClipGringa: endereço bloqueado"
+    assert f"Endereço: {BOT}" in message and f"Motivo: {reason}" in message and "Navegador: Chrome/134 Kestrel/1.0" in message
+    assert "Nenhuma conta entrou por este endereço" in message
+    assert dedupe.startswith(f"cg-ip:{BOT}:")
+
+
+async def test_arquivo_de_invasor_bloqueia_junto_a_conta_do_endereco_e_o_aviso_diz_o_email(site, telegram):
+    member = await site.add_user(ip=BOT, session_ip=BOT)
+    answer = await site.post("/security/visit", json={"kind": "probe_visit", "ip": BOT, "page": "/.git/config"}, headers=signed("site"))
+    assert answer.json() == {"ok": True, "blocked": True, "accounts_blocked": 1}
+    assert await site.state(member) == (True, 0)  # conta bloqueada e sessão encerrada
+    ((message, _),) = await telegram()
+    assert "Contas que entraram por este endereço:" in message and "@clipgringa.test (conta bloqueada)" in message
+
+
+async def test_endereco_de_muita_gente_o_aviso_traz_os_emails_e_diz_que_nao_bloqueou_as_contas(site, telegram):
+    users = [await site.add_user(ip=BOT) for _ in range(ip_blocks.MAX_AUTO_ACCOUNTS + 1)]
+    await site.post("/security/visit", json={"kind": "probe_visit", "ip": BOT, "page": "/.env"}, headers=signed("site"))
+    assert [await site.state(user) for user in users] == [(False, 0)] * len(users)
+    ((message, _),) = await telegram()
+    assert message.count("(conta não bloqueada)") == len(users) and "Para bloquear: Admin, Atividade." in message
+
+
+async def test_isca_com_conta_ligada_avisa_no_telegram_com_o_email_e_a_conta_bloqueada(site, telegram):
+    await site.add_user(ip=BOT)
+    await site.post("/security/visit", json=BAIT, headers=signed("site"))
+    ((message, _),) = await telegram()
+    assert "pediu o arquivo-isca que só robô de IA procura" in message
+    assert "@clipgringa.test (conta bloqueada)" in message and "Para bloquear" not in message
+
+
+async def test_endereco_de_administrador_e_robo_declarado_nao_avisam_bloqueio(site, telegram):
+    await site.add_user(admin=True, session_ip=BOT)
+    assert (await site.post("/security/visit", json={"kind": "probe_visit", "ip": BOT, "page": "/.env"}, headers=signed("site"))).json()["blocked"] is False
+    assert security_alerts.buffer.events[-1]["kind"] == "ip_admin"
+    await site.post("/security/visit", json={"kind": "ai_visit", "ip": OTHER, "page": "/sign-in"}, headers=signed("site"))
+    assert (await site.post("/security/visit", json={"kind": "outro", "ip": OTHER}, headers=signed("site"))).status_code == 400
+    assert await telegram() == []

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
-import { isHostileRequest, isLegalProbe, middleware } from "../middleware";
+import { isHostileRequest, isLegalProbe, middleware, probeReason } from "../middleware";
 import { MAX_SITE_UPLOAD_BYTES } from "./upload-limit";
 
 describe("middleware · robôs e varreduras", () => {
@@ -127,5 +127,32 @@ describe("middleware · robôs e agentes de IA", () => {
   it("ninguém de fora consegue fingir que é o middleware", async () => {
     const response = await visit("/minhas-apis", { "user-agent": chromeUa, "x-cg-guard": "qualquer", "x-cg-motivo": "agente_ia" });
     expect(rewrittenTo(response)).toBe("");
+  });
+});
+
+describe("middleware · arquivo de invasor e caça ao código bloqueiam o endereço", () => {
+  const chrome = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+  const visit = (path: string) => middleware(new NextRequest(`https://clipgringa.gringatools.com${path}`, { headers: { "user-agent": chrome } }));
+
+  it("separa arquivo de invasor de caça ao código, e não mexe no que o site serve", () => {
+    for (const path of ["/.env", "/.git/config", "/wp-login.php", "/phpmyadmin/", "/docker-compose.yml"]) expect(probeReason(path), path).toBe("sondagem");
+    for (const path of ["/_next/static/chunks/main.js.map", "/src/middleware.ts", "/app.js.bak"]) expect(probeReason(path), path).toBe("codigo");
+    for (const path of ["/", "/sign-in", "/_next/static/chunks/main-abc.js", "/privacy", "/robots.txt", "/feedback"]) expect(probeReason(path), path).toBeNull();
+  });
+
+  it("desvia os dois para a rota de registro, com o motivo e o caminho pedido", async () => {
+    const env = await visit("/.env?x=1");
+    expect(env.headers.get("x-middleware-rewrite")).toBe("https://clipgringa.gringatools.com/api/security/agente");
+    expect(env.headers.get("x-middleware-request-x-cg-motivo")).toBe("sondagem");
+    expect(env.headers.get("x-middleware-request-x-cg-caminho")).toBe("/.env");
+    expect(env.headers.get("x-middleware-request-x-cg-guard")).toMatch(/^[0-9a-f]{64}$/);
+    const map = await visit("/_next/static/chunks/357-79a5.js.map");
+    expect(map.headers.get("x-middleware-request-x-cg-motivo")).toBe("codigo");
+  });
+
+  it("ferramenta de varredura pelo nome continua só recusada (sem desvio)", async () => {
+    const response = await middleware(new NextRequest("https://clipgringa.gringatools.com/sign-in", { headers: { "user-agent": "sqlmap/1.7" } }));
+    expect(response.status).toBe(403);
+    expect(response.headers.get("x-middleware-rewrite")).toBeNull();
   });
 });

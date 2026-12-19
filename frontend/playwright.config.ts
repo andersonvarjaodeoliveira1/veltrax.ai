@@ -61,6 +61,7 @@ export default defineConfig({
         TEMP_DIR: process.env.TEMP_DIR ?? "temp",
         EMAIL_OUTBOX_DIR: outboxDir,
         MEMBER_CHECK_URL: `http://127.0.0.1:${memberBasePort}/`,
+        OWNER_ALERT_URL: `http://127.0.0.1:${memberBasePort}/alerta`,
         LOGIN_LINK_MIN_GAP_SECONDS: "0",
         KEY_SELFTEST: "false",
       },
