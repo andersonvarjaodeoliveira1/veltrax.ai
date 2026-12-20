@@ -341,6 +341,12 @@ def create_app(
         app.include_router(radar_router)
     except Exception:  # pragma: no cover
         logging.getLogger(__name__).exception("Radar de formatos (beta) disabled")
+    try:  # TESTE, isolated: Looks com IA (vitrine, fluxo em lote e galeria), só administrador
+        from .api.routes.looks import router as looks_router
+
+        app.include_router(looks_router)
+    except Exception:  # pragma: no cover
+        logging.getLogger(__name__).exception("Looks (teste) disabled")
     try:  # BETA, isolated: gerar imagens e cenas dentro da Clonagem
         from .api.routes.clone_render import router as clone_render_router
 

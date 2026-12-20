@@ -309,6 +309,34 @@ vídeo modelo (transcrição) e inventava a pessoa e o cenário de cada variaç�
 - **Limite:** a imagem ainda nasce de descrição em texto, então fica parecida, não idêntica. Usar o próprio quadro do
   modelo como base no Flow exigiria versão nova da extensão.
 
+## Looks com IA (teste, só administrador)
+
+Pedido do dono em 20/12, a partir de um aplicativo de afiliado de TikTok Shop que ele viu nos stories: guardar os
+produtos uma vez, escolher a influencer e as poses e mandar tudo ao Google Flow, e depois saber o que já foi postado.
+A tela `/looks` (`components/app/looks/`) tem o selo TESTE no menu e só o administrador entra: o repasse
+`/api/looks/[...path]` e o servidor (`backend/src/api/routes/looks.py`, `_admin`) recusam as outras contas com 403.
+Para liberar aos membros é preciso tirar essa trava nos três lugares e pôr o item no menu deles.
+
+- **Vitrine** (`showcase.tsx`, tabela `look_products`): foto (PNG, JPG ou WebP, regravada como JPEG de até 1280 px em
+  `{TEMP_DIR}/looks/{conta}/`), nome, ID do produto na loja, link, influencer que divulga e a descrição da roupa em
+  inglês ("Ler a foto com IA" usa `POST /multiplier/clone/product-look`). Até 400 produtos por conta.
+- **Prompts** (`prompt-gallery.tsx`, `lib/look-prompts.ts`): 8 poses de prova de roupa (`LOOK_POSES`), cada uma com o
+  prompt da foto de partida e o do vídeo de 8 s, com "Copiar" e "Usar no fluxo".
+- **Fluxo** (`look-flow.tsx`): influencer (Meus modelos e as prontas do Avatar influencer, ou descrita à mão), produtos
+  da vitrine e até 6 poses. Cada produto vira um pacote no formato que a extensão já entende (`buildLookPackage`), com a
+  foto do produto como referência (`attachProduct` e `productImage`, que a extensão 1.24.2 já aceita) e uma cena por
+  pose. `POST /looks/runs` registra o envio e devolve o nome do pacote (`Look <8 letras> <produto> com <influencer>`),
+  que é como os resultados voltam ligados ao produto. A extensão só guarda um pacote por vez: a fila manda o próximo
+  produto quando o andamento publicado pela extensão mostra o atual terminado (arquivos `Look_<8 letras>_...`). A aba
+  precisa ficar aberta. Não há parada para aprovar a imagem antes do vídeo, porque isso pediria versão nova da extensão.
+- **Galeria** (`look-gallery.tsx`, `GET /looks/gallery`): os arquivos de `flow_videos` cujo pacote é de um envio desta
+  tela, com produto, influencer, "Postado / Não postado" (`flow_videos.posted_at`) e "Comparar e aprovar"
+  (`flow_videos.review`: `approved`, `rejected` ou vazio), que mostra a foto do produto ao lado do resultado.
+- **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
+  Flow para multiplicar crédito e fazenda de celulares. São formas de burlar a plataforma.
+- Testes: `tests/unit/test_looks.py`, `look-flow.test.tsx` (a fila), `e2e/looks-teste.spec.ts`. O envio de verdade ao
+  Flow, com a foto como referência, só dá para conferir com a extensão e uma conta do Flow.
+
 ## Feedback dos membros (popup e página, vai para o e-mail do dono)
 
 Pedido do dono em 30/11 (popup) e em 16/12 (mandar para o e-mail dele): `components/app/suggestion-popup.tsx` (montado no

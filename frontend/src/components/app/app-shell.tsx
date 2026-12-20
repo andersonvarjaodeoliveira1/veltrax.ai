@@ -4,9 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowRight, Coins, CornerDownLeft, Download, Film, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow,
-} from "lucide-react";
+import { ArrowRight, Coins, CornerDownLeft, Download, Film, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow, Shirt } from "lucide-react";
 import { toast } from "sonner";
 import { TestBanner } from "@/components/app/test-banner";
 import { AccountAiRelay } from "@/components/app/account-ai-relay";
@@ -131,6 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...NAV,
     { ...radarItem, group: "Administração" },
     { href: "/clipspy", label: "ClipSpy", sub: "Radar de vencedores", group: "Administração", icon: Search, badge: "BETA", match: (p: string) => p.startsWith("/clipspy") },
+    { href: "/looks", label: "Looks com IA", sub: "Vitrine e fluxo em lote", icon: Shirt, badge: "TESTE", match: (p: string) => p.startsWith("/looks") },
     { href: "/facebook", label: "Facebook", icon: Megaphone, badge: "EM CONSTRUÇÃO", match: (p: string) => p.startsWith("/facebook") },
     { href: "/admin", label: "Admin", group: "Administração", icon: Shield, match: (p: string) => p.startsWith("/admin") },
   ] : memberItems;
