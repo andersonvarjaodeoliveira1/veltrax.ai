@@ -8,6 +8,7 @@ import { isNewerVersion } from "@/components/app/extension-update-notice";
 import { useFlowConnection } from "@/hooks/use-flow-connection";
 import { useTokenBalance } from "@/hooks/use-token-balance";
 import { ACCOUNT_AI_EVENT, ACCOUNT_SITES, OPEN_ACCOUNT_AI_EVENT, isAccountSite, readChoice } from "@/lib/account-ai";
+import { LOOKS_ACCESS_EVENT, looksAccess } from "@/lib/looks-api";
 import { ADMIN_WHATSAPP_URL } from "@/lib/token-balance";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +28,8 @@ const TOOLS = [
   { href: "/influencer", name: "Avatar influencer", text: "Crie uma influencer com IA e gere vídeos dela apresentando o seu produto." },
   { href: "/juntar-videos", name: "Juntar vídeos", text: "Junte as cenas na ordem que quiser, com legenda e título, num vídeo final." },
 ];
+// Em teste: só entra na lista depois que o administrador libera o Looks para os membros.
+const LOOKS_TOOL = { href: "/looks", name: "Looks com IA (teste)", text: "Guarde os produtos na vitrine, escolha a influencer e as poses, e a extensão gera a prova de roupa no Flow." };
 
 /**
  * Primeiros passos: o que a pessoa precisa conectar para o ClipGringa funcionar,
@@ -43,6 +46,14 @@ export function GettingStarted() {
   const [relayReady, setRelayReady] = useState<boolean | null>(null);
   const [collapsed, setCollapsed] = useState<boolean | null>(null);
   const [openStep, setOpenStep] = useState<string | null>(null);
+  const [looksOpen, setLooksOpen] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const read = () => void looksAccess().then((access) => { if (alive) setLooksOpen(access.open); });
+    read();
+    window.addEventListener(LOOKS_ACCESS_EVENT, read);
+    return () => { alive = false; window.removeEventListener(LOOKS_ACCESS_EVENT, read); };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -226,7 +237,7 @@ export function GettingStarted() {
           <div className="border-t px-4 py-3">
             <p className="text-sm font-medium">Depois de conectar, o que cada ferramenta faz</p>
             <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-              {TOOLS.map((tool) => (
+              {(looksOpen ? [...TOOLS, LOOKS_TOOL] : TOOLS).map((tool) => (
                 <li key={tool.href}>
                   <Link href={tool.href} className="block h-full rounded-md bg-muted/60 p-3 hover:bg-muted">
                     <span className="block text-sm font-medium">{tool.name}</span>

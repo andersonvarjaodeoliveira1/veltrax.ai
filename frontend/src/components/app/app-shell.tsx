@@ -21,6 +21,9 @@ import { useBillingSummary } from "@/hooks/use-billing-summary";
 import { useTokenBalance } from "@/hooks/use-token-balance";
 import { useFlowConnection } from "@/hooks/use-flow-connection";
 import { radarAllowed } from "@/lib/radar";
+import { LOOKS_GROUP, LOOK_PAGES } from "@/lib/look-pages";
+import { LOOKS_ACCESS_EVENT, looksAccess } from "@/lib/looks-api";
+import { LOOK_PAGE_ICONS } from "@/components/app/looks/icons";
 import { ADMIN_WHATSAPP_URL } from "@/lib/token-balance";
 import { formatBillingPlanName } from "@/lib/billing-plans";
 import { getUpgradeState } from "@/components/billing/upgrade-prompt";
@@ -60,7 +63,17 @@ const NAV: NavItem[] = [
 ];
 
 // O radar entra no menu do membro logo depois de "Juntar vídeos".
-const RADAR_AFTER = NAV.findIndex((item) => item.href === "/juntar-videos") + 1;
+// Looks com IA: um grupo próprio no menu, com uma página para cada parte (Fluxo, Vitrine, Prompts, Galeria).
+const LOOK_ITEMS: NavItem[] = LOOK_PAGES.map((page) => ({
+  href: page.href, label: page.name, sub: LOOKS_GROUP, icon: LOOK_PAGE_ICONS[page.id],
+  match: (p: string) => (page.href === "/looks" ? p === "/looks" : p.startsWith(page.href)),
+}));
+const LOOKS_MOBILE: NavItem = { href: "/looks", label: LOOKS_GROUP, icon: Shirt, badge: "TESTE", match: (p) => p.startsWith("/looks") };
+// O ícone e o selo do título de cada grupo recuado do menu (sem entrada aqui, a tesoura dos cortes).
+const SUB_HEAD: Record<string, { icon: typeof Film; badge?: string }> = { [LOOKS_GROUP]: { icon: Shirt, badge: "TESTE" } };
+/** O menu do membro, com o Looks depois do bloco de cortes e o Radar depois de Juntar vídeos, quando liberados. */
+const memberNav = (looks: boolean, radar: NavItem | null): NavItem[] => NAV.flatMap((item) =>
+  item.href === DOWNLOADER_HD_URL && looks ? [item, ...LOOK_ITEMS] : item.href === "/juntar-videos" && radar ? [item, radar] : [item]);
 
 function initials(name?: string | null, email?: string | null) {
   const source = name?.trim() || email || "?";
@@ -123,16 +136,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     void radarAllowed().then((ok) => { if (alive) setRadarOpen(ok); });
     return () => { alive = false; };
   }, [userId, admin]);
+  // Looks com IA (teste): o administrador sempre vê; o membro, só depois que o administrador libera na própria tela.
+  const [looksOpen, setLooksOpen] = useState(false);
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    const read = () => void looksAccess().then((access) => { if (alive) setLooksOpen(access.open); });
+    read();
+    window.addEventListener(LOOKS_ACCESS_EVENT, read);
+    return () => { alive = false; window.removeEventListener(LOOKS_ACCESS_EVENT, read); };
+  }, [userId]);
   const radarItem: NavItem = { href: "/radar", label: "Radar de formatos", sub: "Vídeos curtos em alta", icon: Radar, badge: "BETA", match: (p: string) => p.startsWith("/radar") };
-  const memberItems = radarOpen ? [...NAV.slice(0, RADAR_AFTER), radarItem, ...NAV.slice(RADAR_AFTER)] : NAV;
+  // Liberado, o Looks fica no mesmo lugar para todos; em teste, só o administrador vê, junto das telas dele.
   const items: NavItem[] = admin ? [
-    ...NAV,
+    ...memberNav(looksOpen, null),
     { ...radarItem, group: "Administração" },
     { href: "/clipspy", label: "ClipSpy", sub: "Radar de vencedores", group: "Administração", icon: Search, badge: "BETA", match: (p: string) => p.startsWith("/clipspy") },
-    { href: "/looks", label: "Looks com IA", sub: "Vitrine e fluxo em lote", icon: Shirt, badge: "TESTE", match: (p: string) => p.startsWith("/looks") },
+    ...(looksOpen ? [] : LOOK_ITEMS),
     { href: "/facebook", label: "Facebook", icon: Megaphone, badge: "EM CONSTRUÇÃO", match: (p: string) => p.startsWith("/facebook") },
     { href: "/admin", label: "Admin", group: "Administração", icon: Shield, match: (p: string) => p.startsWith("/admin") },
-  ] : memberItems;
+  ] : memberNav(looksOpen, radarOpen ? radarItem : null);
+  const mobileItems = looksOpen || admin ? [...NAV.slice(0, 2), LOOKS_MOBILE, ...NAV.slice(2)] : NAV;
 
   return (
     <div data-app-shell={user ? "" : undefined} className={cn(user && "flex min-h-dvh bg-canvas")}>
@@ -159,10 +183,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             const header = !compact && item.group && item.group !== prev?.group ? (
               <p key={`g-${item.group}`} data-no-translate className="mb-1.5 mt-5 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70 first:mt-1">{item.group}</p>
             ) : null;
+            const SubIcon = (item.sub && SUB_HEAD[item.sub]?.icon) || Scissors;
             const subHeader = !compact && item.sub && item.sub !== prev?.sub ? (
               <p key={`s-${item.sub}`} className="mb-1 mt-4 flex items-center gap-2 px-3 text-xs font-semibold text-foreground/85">
-                <span aria-hidden className="grid size-7 place-items-center rounded-lg bg-[#7b3fe4]/15 text-[#a98bff]"><Scissors className="size-3.5" /></span>
+                <span aria-hidden className="grid size-7 place-items-center rounded-lg bg-[#7b3fe4]/15 text-[#a98bff]"><SubIcon className="size-3.5" /></span>
                 {item.sub}
+                {SUB_HEAD[item.sub]?.badge ? <span data-no-translate className="rounded-full bg-gradient-to-br from-[#8b5cf6] to-[#7b3fe4] px-1.5 py-px text-[9px] font-semibold tracking-wide text-white">{SUB_HEAD[item.sub]?.badge}</span> : null}
               </p>
             ) : null;
             const icon = item.tile && !compact
@@ -240,7 +266,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {user ? <nav aria-label="Mobile navigation" className="scrollbar-none fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        {NAV.map((item) => {
+        {mobileItems.map((item) => {
           const active = item.match(pathname);
           const cls = cn("flex h-16 min-w-[4.75rem] flex-1 flex-col items-center justify-center gap-1 px-2 text-[11px] font-medium", active ? "text-foreground" : "text-muted-foreground");
           const inner = <><item.icon className={cn("size-5", active && "text-brand")} />{item.label}{item.badge && <span data-no-translate className="-mt-0.5 text-[8px] font-semibold text-brand">{item.badge}</span>}</>;

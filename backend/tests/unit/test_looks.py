@@ -1,4 +1,4 @@
-"""Looks com IA (teste, 20/12): vitrine de produtos, envios ao Flow e galeria, só para o administrador."""
+"""Looks com IA (teste, 20/12): vitrine de produtos, envios ao Flow e galeria. Só o administrador até ele liberar aos membros."""
 import io
 import uuid
 
@@ -53,6 +53,7 @@ async def site(app, db_session, monkeypatch, tmp_path):
     finally:
         app.dependency_overrides.pop(get_db, None)
         await db_session.rollback()
+        await db_session.execute(text("UPDATE looks_state SET audience = 'admin' WHERE id = 1"))
         for user_id in created:
             for table in ("flow_videos", "look_runs", "look_products"):
                 await db_session.execute(text(f"DELETE FROM {table} WHERE user_id = :u"), {"u": user_id})
@@ -72,6 +73,34 @@ async def test_em_teste_so_o_administrador_usa(site):
         response = await call
         assert response.status_code == 403 and "só o administrador" in response.json()["detail"]
     assert (await site.get("/looks/products")).status_code == 401
+    # O membro pergunta se pode ver e recebe só o sim ou não, sem saber para quem está liberado.
+    assert (await site.get("/looks/status", headers=signed(member))).json() == {"can_view": False, "admin": False, "open": False}
+    assert (await site.get("/looks/status")).status_code == 401
+
+
+async def test_o_administrador_libera_para_os_membros_e_fecha_de_novo(site, monkeypatch):
+    admin, member = await site.add_user(admin=True), await site.add_user(admin=False)
+    assert (await site.get("/looks/status", headers=signed(admin))).json() == {"can_view": True, "admin": True, "open": False, "audience": "admin"}
+    refused = await site.post("/looks/audience", headers=signed(member), json={"audience": "members"})
+    assert refused.status_code == 403 and "Só o administrador" in refused.json()["detail"]
+    assert (await site.post("/looks/audience", headers=signed(admin), json={"audience": "todos"})).status_code == 400
+    assert (await site.post("/looks/audience", headers=signed(admin), json={"audience": "members"})).json() == {"ok": True, "audience": "members"}
+
+    assert (await site.get("/looks/status", headers=signed(member))).json() == {"can_view": True, "admin": False, "open": True}
+    monkeypatch.setattr(looks, "MEMBER_MAX_PRODUCTS", 1)
+    product = (await add(site, member)).json()["product"]
+    listed = (await site.get("/looks/products", headers=signed(member))).json()
+    assert [item["id"] for item in listed["products"]] == [product["id"]] and listed["limit"] == 1
+    full = await add(site, member)
+    assert full.status_code == 413 and "limite de 1 produtos" in full.json()["detail"]  # a vitrine do membro é menor
+    assert (await site.get("/looks/products", headers=signed(admin))).json() == {"products": [], "limit": looks.MAX_PRODUCTS}  # cada conta vê só a sua
+    run = await site.post("/looks/runs", headers=signed(member), json={"product_id": product["id"], "poses": ["Giro"]})
+    assert run.status_code == 200
+
+    # Fechar de novo tira o acesso do membro na hora, sem apagar o que ele guardou.
+    assert (await site.post("/looks/audience", headers=signed(admin), json={"audience": "admin"})).json()["audience"] == "admin"
+    assert (await site.get("/looks/products", headers=signed(member))).status_code == 403
+    assert (await site.get(f"/looks/products/{product['id']}/image", headers=signed(member))).status_code == 403
 
 
 async def test_vitrine_guarda_a_foto_regravada_e_os_dados_do_produto(site):

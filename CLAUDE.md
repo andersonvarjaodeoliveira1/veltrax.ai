@@ -309,17 +309,29 @@ vídeo modelo (transcrição) e inventava a pessoa e o cenário de cada variaç�
 - **Limite:** a imagem ainda nasce de descrição em texto, então fica parecida, não idêntica. Usar o próprio quadro do
   modelo como base no Flow exigiria versão nova da extensão.
 
-## Looks com IA (teste, só administrador)
+## Looks com IA (teste; o administrador libera para os membros)
 
 Pedido do dono em 20/12, a partir de um aplicativo de afiliado de TikTok Shop que ele viu nos stories: guardar os
 produtos uma vez, escolher a influencer e as poses e mandar tudo ao Google Flow, e depois saber o que já foi postado.
-A tela `/looks` (`components/app/looks/`) tem o selo TESTE no menu e só o administrador entra: o repasse
-`/api/looks/[...path]` e o servidor (`backend/src/api/routes/looks.py`, `_admin`) recusam as outras contas com 403.
-Para liberar aos membros é preciso tirar essa trava nos três lugares e pôr o item no menu deles.
+Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do teste.
 
+- **Páginas separadas:** `/looks` (Fluxo), `/looks/vitrine`, `/looks/prompts`, `/looks/galeria` (`lib/look-pages.ts`).
+  No menu é o grupo "Looks com IA" com o selo TESTE e um item por página (`LOOK_ITEMS` e `SUB_HEAD` no `app-shell`).
+  A moldura `LooksFrame` (`components/app/looks/looks-frame.tsx`, montada no `app/looks/layout.tsx`) confere o acesso,
+  guarda o que as páginas dividem (`useLooks`: vitrine, galeria, poses marcadas) e mantém o Fluxo montado (escondido
+  fora da página dele), para a fila de envios não parar quando a pessoa abre outra página do Looks. No celular as
+  quatro páginas aparecem numa linha de links no alto.
+- **Quem usa** (`looks_state.audience`, `admin` ou `members`; começa em `admin`): o administrador sempre; o membro, só
+  depois que o administrador escolhe "Todos os membros" no aviso de teste de qualquer página do Looks (pede
+  confirmação; "Só eu" fecha de novo na hora, sem apagar nada). Quem decide é o servidor (`looks.py`, `_allowed`;
+  `GET /looks/status`, `POST /looks/audience`); o repasse `/api/looks/[...path]` só exige sessão. Liberado, o grupo
+  aparece no menu do membro depois do bloco de cortes e na lista de ferramentas da tela inicial
+  (`getting-started.tsx`); em teste, só no menu do administrador, em Administração. `looksAccess()` lembra a resposta
+  por 30 min na aba (`sessionStorage`), então um membro com a aba aberta pode levar até 30 min para ver o item.
+  A vitrine é de cada conta: até 400 produtos para o administrador e 100 para o membro (`MEMBER_MAX_PRODUCTS`).
 - **Vitrine** (`showcase.tsx`, tabela `look_products`): foto (PNG, JPG ou WebP, regravada como JPEG de até 1280 px em
   `{TEMP_DIR}/looks/{conta}/`), nome, ID do produto na loja, link, influencer que divulga e a descrição da roupa em
-  inglês ("Ler a foto com IA" usa `POST /multiplier/clone/product-look`). Até 400 produtos por conta.
+  inglês ("Ler a foto com IA" usa `POST /multiplier/clone/product-look`).
 - **Prompts** (`prompt-gallery.tsx`, `lib/look-prompts.ts`): 8 poses de prova de roupa (`LOOK_POSES`), cada uma com o
   prompt da foto de partida e o do vídeo de 8 s, com "Copiar" e "Usar no fluxo".
 - **Fluxo** (`look-flow.tsx`): influencer (Meus modelos e as prontas do Avatar influencer, ou descrita à mão), produtos
@@ -334,7 +346,8 @@ Para liberar aos membros é preciso tirar essa trava nos três lugares e pôr o 
   (`flow_videos.review`: `approved`, `rejected` ou vazio), que mostra a foto do produto ao lado do resultado.
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
   Flow para multiplicar crédito e fazenda de celulares. São formas de burlar a plataforma.
-- Testes: `tests/unit/test_looks.py`, `look-flow.test.tsx` (a fila), `e2e/looks-teste.spec.ts`. O envio de verdade ao
+- Testes: `tests/unit/test_looks.py`, `look-flow.test.tsx` (a fila), `looks-frame.test.tsx` (páginas e liberação),
+  `e2e/looks-teste.spec.ts`. O envio de verdade ao
   Flow, com a foto como referência, só dá para conferir com a extensão e uma conta do Flow.
 
 ## Feedback dos membros (popup e página, vai para o e-mail do dono)
