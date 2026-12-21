@@ -1,9 +1,10 @@
 """Looks com IA (teste, 20/12): vitrine de produtos, envios ao Flow e galeria dos resultados.
 
 Pedido do dono a partir de um aplicativo de afiliado de TikTok Shop: guardar os produtos (foto e ID) uma vez, escolher a
-influencer e as poses, mandar ao Google Flow pela extensão e acompanhar o que já foi postado. Enquanto estiver em teste
-só o administrador usa. As imagens e os vídeos continuam sendo criados na conta do Flow da própria pessoa, pela
-extensão: este servidor só guarda a vitrine, registra cada envio e a situação de cada resultado.
+influencer e as poses, mandar ao Google Flow pela extensão e acompanhar o que já foi postado. Começa só com o
+administrador, que libera para os membros na própria tela depois de testar (`looks_state.audience`). As imagens e os
+vídeos continuam sendo criados na conta do Flow da própria pessoa, pela extensão: este servidor só guarda a vitrine
+de cada conta, registra cada envio e a situação de cada resultado.
 """
 from __future__ import annotations
 
@@ -29,17 +30,37 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/looks", tags=["looks"])
 
 MAX_PRODUCTS = 400
+MEMBER_MAX_PRODUCTS = 100  # a vitrine do membro é menor: cada foto ocupa espaço no servidor
+AUDIENCES = ("admin", "members")
+CLOSED = "Esta tela está em teste: por enquanto só o administrador usa."
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
 MAX_POSES = 6
 REVIEWS = ("", "approved", "rejected")
 
 
-async def _admin(request: Request, db: AsyncSession) -> str:
+async def _viewer(request: Request, db: AsyncSession) -> tuple[str, bool, str]:
+    """Quem está pedindo, se é administrador e para quem a tela está liberada."""
     user_id = await _user_id(request, db)
     row = (await db.execute(text("SELECT is_admin FROM users WHERE id = :u"), {"u": user_id})).first()
-    if not (row and row[0]):
-        raise HTTPException(status_code=403, detail="Esta tela está em teste: por enquanto só o administrador usa.")
-    return user_id
+    state = (await db.execute(text("SELECT audience FROM looks_state WHERE id = 1"))).first()
+    audience = state[0] if state and state[0] in AUDIENCES else "admin"
+    return user_id, bool(row and row[0]), audience
+
+
+async def _allowed(request: Request, db: AsyncSession) -> tuple[str, bool]:
+    """A conta que pode usar a tela: o administrador sempre, o membro só depois da liberação."""
+    user_id, admin, audience = await _viewer(request, db)
+    if not admin and audience != "members":
+        raise HTTPException(status_code=403, detail=CLOSED)
+    return user_id, admin
+
+
+async def _user(request: Request, db: AsyncSession) -> str:
+    return (await _allowed(request, db))[0]
+
+
+def _limit(admin: bool) -> int:
+    return MAX_PRODUCTS if admin else min(MAX_PRODUCTS, MEMBER_MAX_PRODUCTS)
 
 
 def _root() -> Path:
@@ -73,18 +94,46 @@ async def _own_product(product_id: str, user_id: str, db: AsyncSession):
     return row
 
 
+@router.get("/status")
+async def status(request: Request, db: AsyncSession = Depends(get_db)):
+    """Se esta conta pode usar a tela. O administrador também vê para quem ela está liberada."""
+    _, admin, audience = await _viewer(request, db)
+    out: dict[str, Any] = {"can_view": admin or audience == "members", "admin": admin, "open": audience == "members"}
+    if admin:
+        out["audience"] = audience
+    return out
+
+
+class AudienceBody(BaseModel):
+    audience: str = Field(max_length=12)
+
+
+@router.post("/audience")
+async def set_audience(body: AudienceBody, request: Request, db: AsyncSession = Depends(get_db)):
+    """Quem usa a tela: só o administrador (teste) ou todos os membros. Só o administrador muda."""
+    _, admin, _ = await _viewer(request, db)
+    if not admin:
+        raise HTTPException(status_code=403, detail="Só o administrador escolhe quem usa esta tela.")
+    if body.audience not in AUDIENCES:
+        raise HTTPException(status_code=400, detail="Escolha quem usa a tela: só o administrador ou todos os membros.")
+    await db.execute(text("UPDATE looks_state SET audience = :a, updated_at = CURRENT_TIMESTAMP WHERE id = 1"), {"a": body.audience})
+    await db.commit()
+    logger.info("Looks: tela liberada para %s", body.audience)
+    return {"ok": True, "audience": body.audience}
+
+
 @router.get("/products")
 async def list_products(request: Request, db: AsyncSession = Depends(get_db)):
-    user_id = await _admin(request, db)
+    user_id, admin = await _allowed(request, db)
     rows = (await db.execute(text(f"SELECT {PRODUCT_COLUMNS} FROM look_products WHERE user_id = :u AND deleted_at IS NULL ORDER BY created_at DESC LIMIT :n"),
                              {"u": user_id, "n": MAX_PRODUCTS})).fetchall()
-    return {"products": [_product(row) for row in rows], "limit": MAX_PRODUCTS}
+    return {"products": [_product(row) for row in rows], "limit": _limit(admin)}
 
 
 @router.post("/products")
 async def add_product(request: Request, db: AsyncSession = Depends(get_db)):
     """Guarda um produto na vitrine: a foto (PNG, JPG ou WebP, regravada como JPEG limpo) e os dados para reusar em qualquer fluxo."""
-    user_id = await _admin(request, db)
+    user_id, admin = await _allowed(request, db)
     form = await request.form()
     photo = form.get("image")
     if not hasattr(photo, "read"):
@@ -101,8 +150,8 @@ async def add_product(request: Request, db: AsyncSession = Depends(get_db)):
     if not name:
         raise HTTPException(status_code=400, detail="Dê um nome ao produto.")
     count = (await db.execute(text("SELECT COUNT(*) FROM look_products WHERE user_id = :u AND deleted_at IS NULL"), {"u": user_id})).scalar() or 0
-    if count >= MAX_PRODUCTS:
-        raise HTTPException(status_code=413, detail=f"A vitrine chegou ao limite de {MAX_PRODUCTS} produtos. Apague os que não usa mais.")
+    if count >= _limit(admin):
+        raise HTTPException(status_code=413, detail=f"A vitrine chegou ao limite de {_limit(admin)} produtos. Apague os que não usa mais.")
     product_id = str(uuid.uuid4())
     folder = _root() / user_id
     folder.mkdir(parents=True, exist_ok=True)
@@ -127,7 +176,7 @@ class ProductPatch(BaseModel):
 
 @router.put("/products/{product_id}")
 async def update_product(product_id: str, body: ProductPatch, request: Request, db: AsyncSession = Depends(get_db)):
-    user_id = await _admin(request, db)
+    user_id = await _user(request, db)
     row = await _own_product(product_id, user_id, db)
     name = _line(body.name, 120) if body.name is not None else row.name
     if not name:
@@ -144,7 +193,7 @@ async def update_product(product_id: str, body: ProductPatch, request: Request, 
 
 @router.get("/products/{product_id}/image")
 async def product_image(product_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    user_id = await _admin(request, db)
+    user_id = await _user(request, db)
     row = await _own_product(product_id, user_id, db)
     path = Path(row.path)
     if not path.is_file():
@@ -154,7 +203,7 @@ async def product_image(product_id: str, request: Request, db: AsyncSession = De
 
 @router.delete("/products/{product_id}")
 async def delete_product(product_id: str, request: Request, db: AsyncSession = Depends(get_db)):
-    user_id = await _admin(request, db)
+    user_id = await _user(request, db)
     row = await _own_product(product_id, user_id, db)
     await db.execute(text("UPDATE look_products SET deleted_at = CURRENT_TIMESTAMP WHERE id = :id"), {"id": row.id})
     await db.commit()
@@ -174,7 +223,7 @@ class RunBody(BaseModel):
 @router.post("/runs")
 async def start_run(body: RunBody, request: Request, db: AsyncSession = Depends(get_db)):
     """Registra um envio ao Flow e devolve o nome do pacote. É por esse nome que os resultados voltam ligados ao produto."""
-    user_id = await _admin(request, db)
+    user_id = await _user(request, db)
     product = await _own_product(body.product_id, user_id, db)
     poses = [_line(pose, 60) for pose in body.poses if _line(pose, 60)]
     if not poses:
@@ -191,7 +240,7 @@ async def start_run(body: RunBody, request: Request, db: AsyncSession = Depends(
 @router.get("/gallery")
 async def gallery(request: Request, db: AsyncSession = Depends(get_db)):
     """Tudo o que o Flow devolveu dos envios desta tela, com o produto, a influencer e a situação (postado, aprovado)."""
-    user_id = await _admin(request, db)
+    user_id = await _user(request, db)
     rows = (await db.execute(text("""
         SELECT v.id, v.file, v.size, v.created_at, v.posted_at, v.review, r.id AS run_id, r.influencer, r.product_id,
                p.name AS product_name, p.code AS product_code, (p.deleted_at IS NULL) AS product_alive
@@ -216,7 +265,7 @@ class ItemPatch(BaseModel):
 
 @router.post("/gallery/{video_id}")
 async def mark_item(video_id: str, body: ItemPatch, request: Request, db: AsyncSession = Depends(get_db)):
-    user_id = await _admin(request, db)
+    user_id = await _user(request, db)
     if body.review is not None and body.review not in REVIEWS:
         raise HTTPException(status_code=400, detail="Situação desconhecida.")
     row = (await db.execute(text("""

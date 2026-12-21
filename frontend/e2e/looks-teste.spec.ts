@@ -5,7 +5,8 @@ import { expect, test } from "@playwright/test";
 import { PrismaClient } from "../src/generated/prisma";
 import { callApi, seed, signIn, skipTutorial } from "./helpers";
 
-// Looks com IA (teste, 20/12): vitrine, fluxo em lote e galeria, só para o administrador.
+// Looks com IA (teste, 20/12): vitrine, fluxo em lote e galeria, cada parte na sua página (21/12).
+// Começa só com o administrador; ele libera para os membros na própria tela e fecha de novo.
 // A extensão do Flow não existe no navegador de teste: o envio para na mensagem de extensão, e o resultado entra pelo banco,
 // como a extensão deixaria ao terminar.
 const prisma = new PrismaClient();
@@ -14,6 +15,7 @@ const PHOTO = path.join(process.cwd(), "public", "influencers", "presets", "p-ca
 async function cleanUp() {
   for (const table of ["look_runs", "look_products"]) await prisma.$executeRawUnsafe(`DELETE FROM ${table}`);
   await prisma.$executeRawUnsafe("DELETE FROM flow_videos WHERE package LIKE 'Look %'");
+  await prisma.$executeRawUnsafe("UPDATE looks_state SET audience = 'admin' WHERE id = 1");
 }
 test.beforeAll(cleanUp);
 test.afterAll(async () => { await cleanUp(); await prisma.$disconnect(); });
@@ -21,9 +23,12 @@ test.afterAll(async () => { await cleanUp(); await prisma.$disconnect(); });
 test("membro comum não vê a tela em teste nem passa pela API", async ({ page }) => {
   await skipTutorial(page);
   await signIn(page, seed.regular.email, seed.regular.password);
-  await page.goto("/looks");
-  await expect(page.getByTestId("looks-closed")).toContainText("por enquanto só o administrador usa");
-  await expect(page.getByRole("link", { name: /Looks com IA/ })).toHaveCount(0);
+  for (const address of ["/looks", "/looks/vitrine", "/looks/galeria"]) {
+    await page.goto(address);
+    await expect(page.getByTestId("looks-closed")).toContainText("por enquanto só o administrador usa");
+  }
+  await expect(page.getByRole("navigation", { name: "Navegação principal" }).getByText("Looks com IA")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Vitrine" })).toHaveCount(0);
   const refused = await callApi(page, "POST", "/api/looks/runs", { product_id: "x", poses: ["Giro"] });
   expect(refused.status).toBe(403);
 });
@@ -34,11 +39,25 @@ test("administrador: guarda o produto na vitrine, monta o fluxo, e a galeria mar
   await page.goto("/looks");
   const studio = page.getByTestId("looks-studio");
   await expect(studio).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Looks com IA (teste)" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Looks com IA/ }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Fluxo de looks (teste)" })).toBeVisible();
+  // No menu, o Looks é um grupo próprio com o selo de teste e uma página para cada parte.
+  const menu = page.getByRole("navigation", { name: "Navegação principal" });
+  await expect(menu.getByText("Looks com IA")).toBeVisible();
+  await expect(menu.getByText("TESTE", { exact: true })).toBeVisible();
+  for (const [name, href] of [["Fluxo", "/looks"], ["Vitrine", "/looks/vitrine"], ["Prompts", "/looks/prompts"], ["Galeria", "/looks/galeria"]]) {
+    await expect(menu.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  }
+  await expect(menu.getByRole("link", { name: "Fluxo", exact: true })).toHaveAttribute("aria-current", "page");
+  if (process.env.FOTO_LOOKS) {
+    await page.setViewportSize({ width: 1280, height: 1250 });
+    await page.screenshot({ path: "/tmp/looks-menu-admin.png" });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
 
   // Vitrine
-  await studio.getByRole("tab", { name: /Vitrine/ }).click();
+  await menu.getByRole("link", { name: "Vitrine", exact: true }).click();
+  await expect(page).toHaveURL(/\/looks\/vitrine$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Vitrine de produtos (teste)" })).toBeVisible();
   await studio.getByRole("button", { name: "Adicionar o primeiro produto" }).click();
   const form = studio.getByTestId("looks-product-form");
   await form.getByLabel("Foto do produto").setInputFiles(PHOTO);
@@ -56,13 +75,15 @@ test("administrador: guarda o produto na vitrine, monta o fluxo, e a galeria mar
   if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-vitrine.png", fullPage: true });
 
   // Prompts: marcar uma pose a mais leva para o fluxo
-  await studio.getByRole("tab", { name: "Prompts" }).click();
+  await menu.getByRole("link", { name: "Prompts", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Prompts de poses (teste)" })).toBeVisible();
   await expect(studio.getByTestId("looks-pose")).toHaveCount(8);
   await studio.getByTestId("looks-pose").filter({ hasText: "Caminhada até a câmera" }).getByRole("button", { name: "Usar no fluxo" }).click();
   if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-prompts.png", fullPage: true });
 
-  // Fluxo
-  await studio.getByRole("tab", { name: "Fluxo" }).click();
+  // Fluxo: a pose marcada na outra página veio junto
+  await menu.getByRole("link", { name: "Fluxo", exact: true }).click();
+  await expect(page).toHaveURL(/\/looks$/);
   const flow = studio.getByTestId("looks-flow");
   await expect(flow.getByRole("button", { name: "Enviar ao Flow" })).toBeDisabled();
   await flow.getByLabel("Influencer", { exact: true }).selectOption({ label: "Camila" });
@@ -82,8 +103,10 @@ test("administrador: guarda o produto na vitrine, monta o fluxo, e a galeria mar
   await prisma.$executeRawUnsafe(
     `INSERT INTO flow_videos (id, user_id, package, file, path, size) VALUES ('0c0ffee0-0000-4000-8000-00000000e2e1', '${runs[0].user_id}', '${runs[0].package}', 'Look_e2e_01_giro.jpg', '${PHOTO}', 4096)`);
 
-  // Galeria
-  await studio.getByRole("tab", { name: /Galeria/ }).click();
+  // Galeria: sair da página do fluxo não derruba a fila que ficou na tela
+  await menu.getByRole("link", { name: "Galeria", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Galeria de looks (teste)" })).toBeVisible();
+  await expect(flow).toBeHidden();
   const gallery = studio.getByTestId("looks-gallery");
   await gallery.getByRole("button", { name: "Imagens" }).click();
   const result = gallery.getByTestId("looks-result");
@@ -104,11 +127,52 @@ test("administrador: guarda o produto na vitrine, monta o fluxo, e a galeria mar
   const saved = await prisma.$queryRawUnsafe<{ posted: boolean; review: string }[]>("SELECT posted_at IS NOT NULL AS posted, review FROM flow_videos WHERE id = '0c0ffee0-0000-4000-8000-00000000e2e1'");
   expect(saved[0]).toEqual({ posted: true, review: "approved" });
 
+  await menu.getByRole("link", { name: "Fluxo", exact: true }).click();
+  await expect(row.getByText("Parou")).toBeVisible();
+
   if (process.env.FOTO_LOOKS) {
-    await studio.getByRole("tab", { name: "Fluxo" }).click();
     await page.setViewportSize({ width: 390, height: 800 });
     await page.waitForTimeout(500);
     await page.screenshot({ path: "/tmp/looks-celular.png", fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   }
+});
+
+test("administrador libera para os membros: aparece no menu e na tela inicial deles, cada um com a sua vitrine", async ({ page, browser }) => {
+  await skipTutorial(page);
+  await signIn(page, seed.admin.email, seed.admin.password);
+  await page.goto("/looks/vitrine");
+  const notice = page.getByTestId("looks-notice");
+  await expect(notice).toContainText("Em teste, visível só para você.");
+  await notice.getByRole("button", { name: "Todos os membros" }).click();
+  await expect(page.getByTestId("looks-release-confirm")).toContainText("Liberar para todos os membros?");
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-liberar.png", fullPage: true });
+  await notice.getByRole("button", { name: "Liberar para os membros" }).click();
+  await expect(notice).toContainText("Em teste, liberado para todos os membros.");
+  expect((await prisma.$queryRawUnsafe<{ audience: string }[]>("SELECT audience FROM looks_state WHERE id = 1"))[0].audience).toBe("members");
+
+  const context = await browser.newContext();
+  const member = await context.newPage();
+  await skipTutorial(member);
+  await signIn(member, seed.regular.email, seed.regular.password);
+  await member.goto("/");
+  const menu = member.getByRole("navigation", { name: "Navegação principal" });
+  await expect(menu.getByText("Looks com IA")).toBeVisible();
+  await expect(member.getByRole("link", { name: /Looks com IA \(teste\)/ })).toHaveAttribute("href", "/looks");
+  if (process.env.FOTO_LOOKS) { await member.setViewportSize({ width: 1280, height: 1100 }); await member.screenshot({ path: "/tmp/looks-membro-inicio.png" }); }
+  await menu.getByRole("link", { name: "Vitrine", exact: true }).click();
+  await expect(member.getByRole("heading", { level: 1, name: "Vitrine de produtos (teste)" })).toBeVisible();
+  await expect(member.getByTestId("looks-notice")).toContainText("Esta função está em teste.");
+  await expect(member.getByTestId("looks-notice").getByRole("button", { name: "Todos os membros" })).toHaveCount(0);
+  // A vitrine é de cada conta: o membro começa vazio, mesmo que o administrador já tenha produtos.
+  await expect(member.getByRole("button", { name: "Adicionar o primeiro produto" })).toBeVisible();
+  expect((await callApi(member, "POST", "/api/looks/audience", { audience: "admin" })).status).toBe(403);
+  if (process.env.FOTO_LOOKS) await member.screenshot({ path: "/tmp/looks-membro-vitrine.png", fullPage: true });
+
+  // Fechar de novo tira o acesso do membro na hora.
+  await notice.getByRole("button", { name: "Só eu" }).click();
+  await expect(notice).toContainText("Em teste, visível só para você.");
+  await member.goto("/looks/vitrine");
+  await expect(member.getByTestId("looks-closed")).toBeVisible();
+  await context.close();
 });

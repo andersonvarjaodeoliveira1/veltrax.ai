@@ -10,11 +10,12 @@ const tokens = vi.hoisted(() => ({ value: null as null | Record<string, unknown>
 vi.mock("@/hooks/use-flow-connection", () => ({ useFlowConnection: () => flow.value }));
 vi.mock("@/hooks/use-token-balance", () => ({ useTokenBalance: () => tokens.value }));
 
-function server(integrations: { provider: string; connected: boolean }[], relayReady = false) {
+function server(integrations: { provider: string; connected: boolean }[], relayReady = false, looksOpen = false) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.includes("version.json")) return new Response(JSON.stringify({ version: "1.24.2" }));
     if (url.includes("/api/integrations")) return new Response(JSON.stringify({ integrations }));
     if (url.includes("ai-relay/status")) return new Response(JSON.stringify({ ready: relayReady }));
+    if (url.includes("/api/looks/status")) return new Response(JSON.stringify({ can_view: looksOpen, admin: false, open: looksOpen }));
     return new Response("{}", { status: 404 });
   }));
 }
@@ -24,7 +25,20 @@ beforeEach(() => {
   flow.value = { state: "no-extension", account: { plan: null, credits: null, version: null } };
   tokens.value = { unlimited: false, granted: 0, used: 0, remaining: 0, exhausted: true };
 });
-afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); window.localStorage.clear(); window.sessionStorage.clear(); vi.unstubAllGlobals(); });
+
+it("o Looks com IA só entra na lista de ferramentas depois de liberado para os membros", async () => {
+  server([]);
+  const view = render(<GettingStarted />);
+  expect(await screen.findByRole("link", { name: /Avatar influencer/ })).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole("link", { name: /Looks com IA/ })).toBeNull();
+  view.unmount();
+  window.sessionStorage.clear();
+  server([], false, true);
+  render(<GettingStarted />);
+  expect(await screen.findByRole("link", { name: /Looks com IA \(teste\)/ })).toHaveAttribute("href", "/looks");
+});
 
 it("conta nova: mostra o que falta em cada etapa e por onde começar", async () => {
   server([]);

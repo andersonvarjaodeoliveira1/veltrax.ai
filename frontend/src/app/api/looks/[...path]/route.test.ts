@@ -15,13 +15,21 @@ const sent = () => { const [path, init] = backend.mock.calls[0] as unknown as [s
 describe("repasse da tela Looks (teste)", () => {
   beforeEach(() => { backend.mockClear(); session.value = null; });
 
-  it("sem sessão responde 401 e membro comum responde 403, sem chamar o servidor", async () => {
+  it("sem sessão responde 401 sem chamar o servidor", async () => {
     expect((await GET(req("GET", "products"), ctx("products"))).status).toBe(401);
+    expect(backend).not.toHaveBeenCalled();
+  });
+
+  it("membro: quem decide é o servidor, e a recusa dele chega como veio", async () => {
     session.value = { user: { id: "membro-1" } };
-    const closed = await POST(req("POST", "runs", { body: "{}" }), ctx("runs"));
+    backend.mockResolvedValueOnce(new Response(JSON.stringify({ detail: "Esta tela está em teste: por enquanto só o administrador usa." }), { status: 403, headers: { "content-type": "application/json" } }));
+    const closed = await POST(req("POST", "runs", { headers: { "Content-Type": "application/json" }, body: "{}" }), ctx("runs"));
     expect(closed.status).toBe(403);
     expect((await closed.json()).detail).toContain("só o administrador");
-    expect(backend).not.toHaveBeenCalled();
+    expect(sent()).toMatchObject({ path: "/looks/runs", method: "POST", userId: "membro-1" });
+    backend.mockClear();
+    expect((await GET(req("GET", "status"), ctx("status"))).status).toBe(200);
+    expect(sent()).toMatchObject({ path: "/looks/status", userId: "membro-1" });
   });
 
   it("administrador: repassa leitura, JSON e apagar com o id da conta", async () => {

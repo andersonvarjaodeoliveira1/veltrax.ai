@@ -1,0 +1,108 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+
+const nav = vi.hoisted(() => ({ path: "/looks", push: vi.fn() }));
+const api = vi.hoisted(() => ({ status: vi.fn(), setAudience: vi.fn(), products: vi.fn(), gallery: vi.fn() }));
+vi.mock("next/navigation", () => ({ usePathname: () => nav.path, useRouter: () => ({ push: nav.push }) }));
+vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: { user: { id: "u1" } }, isPending: false }) }));
+vi.mock("@/lib/looks-api", async (original) => ({ ...(await original<typeof import("@/lib/looks-api")>()), looksApi: api }));
+vi.mock("./look-flow", () => ({ MAX_FLOW_POSES: 6, LookFlow: ({ poses, onOpenShowcase }: { poses: string[]; onOpenShowcase: () => void }) => (
+  <div data-testid="flow">poses {poses.join(",")}<button type="button" onClick={onOpenShowcase}>Abrir a Vitrine</button></div>
+) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { LOOKS_ACCESS_EVENT, looksAccess } from "@/lib/looks-api";
+import { LooksFrame, useLooks } from "./looks-frame";
+
+const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+function Child() {
+  const { products, poses, togglePose } = useLooks();
+  return <div data-testid="child">{products?.length ?? "?"} produtos, poses {poses.join(",")}<button type="button" onClick={() => togglePose("caminhada")}>Usar caminhada</button></div>;
+}
+async function open(path: string) {
+  nav.path = path;
+  const view = render(<LooksFrame><Child /></LooksFrame>);
+  await flush();
+  return view;
+}
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  nav.push.mockReset();
+  api.status.mockReset().mockResolvedValue({ can_view: true, admin: true, open: false, audience: "admin" });
+  api.setAudience.mockReset().mockResolvedValue({ ok: true, audience: "members" });
+  api.products.mockReset().mockResolvedValue({ products: [{ id: "p1", name: "Conjunto rosa", code: "", link: "", influencer: "", look: "", created_at: null }], limit: 400 });
+  api.gallery.mockReset().mockResolvedValue({ items: [] });
+});
+afterEach(cleanup);
+
+it("membro com a tela fechada vê o aviso de teste e nada é carregado", async () => {
+  api.status.mockResolvedValue({ can_view: false, admin: false, open: false });
+  await open("/looks/vitrine");
+  expect(screen.getByTestId("looks-closed")).toHaveTextContent("por enquanto só o administrador usa");
+  expect(screen.queryByTestId("child")).toBeNull();
+  expect(screen.queryByTestId("flow")).toBeNull();
+  expect(api.products).not.toHaveBeenCalled();
+});
+
+it("cada página tem o seu título, e o fluxo fica montado (escondido) fora da página dele", async () => {
+  const view = await open("/looks");
+  expect(screen.getByRole("heading", { level: 1, name: "Fluxo de looks (teste)" })).toBeInTheDocument();
+  expect(screen.getByTestId("flow")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Abrir a Vitrine" }));
+  expect(nav.push).toHaveBeenCalledWith("/looks/vitrine");
+
+  nav.path = "/looks/prompts";
+  view.rerender(<LooksFrame><Child /></LooksFrame>);
+  expect(screen.getByRole("heading", { level: 1, name: "Prompts de poses (teste)" })).toBeInTheDocument();
+  expect(screen.getByTestId("flow")).not.toBeVisible();
+  // A pose marcada na página de Prompts chega ao fluxo, que continua montado.
+  fireEvent.click(screen.getByRole("button", { name: "Usar caminhada" }));
+  expect(screen.getByTestId("flow")).toHaveTextContent("poses espelho-zoom,giro,caminhada");
+  expect(screen.getByTestId("child")).toHaveTextContent("1 produtos");
+
+  const pages = within(screen.getByRole("navigation", { name: "Páginas do Looks com IA" }));
+  expect(pages.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/looks", "/looks/vitrine", "/looks/prompts", "/looks/galeria"]);
+  expect(pages.getByRole("link", { name: /Prompts/ })).toHaveAttribute("aria-current", "page");
+});
+
+it("administrador libera para os membros só depois de confirmar, e o menu é avisado", async () => {
+  const heard = vi.fn();
+  window.addEventListener(LOOKS_ACCESS_EVENT, heard);
+  await open("/looks/galeria");
+  const notice = within(screen.getByTestId("looks-notice"));
+  expect(notice.getByText(/Em teste, visível só para você\./)).toBeInTheDocument();
+  expect(notice.getByRole("button", { name: "Só eu" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(notice.getByRole("button", { name: "Todos os membros" }));
+  expect(api.setAudience).not.toHaveBeenCalled();
+  fireEvent.click(notice.getByRole("button", { name: "Cancelar" }));
+  fireEvent.click(notice.getByRole("button", { name: "Todos os membros" }));
+  fireEvent.click(notice.getByRole("button", { name: "Liberar para os membros" }));
+  await flush();
+  expect(api.setAudience).toHaveBeenCalledWith("members");
+  expect(notice.getByText(/Em teste, liberado para todos os membros\./)).toBeInTheDocument();
+  expect(notice.getByRole("button", { name: "Todos os membros" })).toHaveAttribute("aria-pressed", "true");
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect((await looksAccess()).open).toBe(true); // o menu lê a resposta nova sem perguntar de novo ao servidor
+  expect(api.status).toHaveBeenCalledTimes(1);
+
+  api.setAudience.mockResolvedValue({ ok: true, audience: "admin" });
+  fireEvent.click(notice.getByRole("button", { name: "Só eu" }));
+  await flush();
+  expect(api.setAudience).toHaveBeenLastCalledWith("admin");
+  expect((await looksAccess()).open).toBe(false);
+  window.removeEventListener(LOOKS_ACCESS_EVENT, heard);
+});
+
+it("membro com a tela liberada não vê a escolha de quem usa e pode mandar feedback", async () => {
+  api.status.mockResolvedValue({ can_view: true, admin: false, open: true });
+  const asked = vi.fn();
+  window.addEventListener("cg-abrir-sugestao", asked);
+  await open("/looks");
+  const notice = within(screen.getByTestId("looks-notice"));
+  expect(notice.getByText(/Esta função está em teste\./)).toBeInTheDocument();
+  expect(notice.queryByRole("button", { name: "Todos os membros" })).toBeNull();
+  fireEvent.click(notice.getByRole("button", { name: "conte pra gente" }));
+  expect(asked).toHaveBeenCalledTimes(1);
+  window.removeEventListener("cg-abrir-sugestao", asked);
+});

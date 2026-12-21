@@ -1,4 +1,7 @@
-// Chamadas da tela Looks com IA (teste). Os erros do servidor já vêm em português e são mostrados como estão.
+// Chamadas das telas do Looks com IA (teste). Os erros do servidor já vêm em português e são mostrados como estão.
+export type LookAudience = "admin" | "members";
+/** `open`: liberado para os membros. `audience` só vem para o administrador. */
+export type LookAccess = { can_view: boolean; admin: boolean; open: boolean; audience?: LookAudience };
 export type LookProduct = { id: string; name: string; code: string; link: string; influencer: string; look: string; created_at: string | null };
 export type LookReview = "" | "approved" | "rejected";
 export type LookItem = {
@@ -23,6 +26,8 @@ export const productImageUrl = (id: string) => `/api/looks/products/${id}/image`
 export const resultFileUrl = (id: string, download = false) => `/api/multiplier/flow-videos/${id}/file${download ? "?download=1" : ""}`;
 
 export const looksApi = {
+  status: () => call<LookAccess>("status"),
+  setAudience: (audience: LookAudience) => call<{ ok: boolean; audience: LookAudience }>("audience", json("POST", { audience })),
   products: () => call<{ products: LookProduct[]; limit: number }>("products"),
   addProduct: (fields: { image: File; name: string; code: string; link: string; influencer: string; look: string }) => {
     const form = new FormData();
@@ -58,4 +63,29 @@ export async function productImageData(id: string): Promise<string> {
     reader.onload = () => resolve(String(reader.result));
     reader.readAsDataURL(blob);
   });
+}
+
+const ACCESS_KEY = "cg-looks-acesso";
+/** Avisa o menu e a tela inicial que o administrador mudou quem usa o Looks. */
+export const LOOKS_ACCESS_EVENT = "cg-looks-acesso";
+
+/** O menu e a tela inicial só mostram o Looks a quem pode usar; a resposta fica lembrada por 30 minutos nesta aba. */
+export async function looksAccess(): Promise<LookAccess> {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(ACCESS_KEY) || "null") as { access: LookAccess; at: number } | null;
+    if (saved && Date.now() - saved.at < 30 * 60_000) return saved.access;
+  } catch { /* sem sessionStorage: pergunta ao servidor */ }
+  try {
+    const access = await looksApi.status();
+    rememberLooksAccess(access);
+    return access;
+  } catch {
+    return { can_view: false, admin: false, open: false };
+  }
+}
+
+/** Guarda a resposta mais nova (a tela do Looks acabou de perguntar, ou o administrador acabou de mudar) e avisa quem mostra o menu. */
+export function rememberLooksAccess(access: LookAccess, announce = false) {
+  try { window.sessionStorage.setItem(ACCESS_KEY, JSON.stringify({ access, at: Date.now() })); } catch { /* só não lembra */ }
+  if (announce) window.dispatchEvent(new Event(LOOKS_ACCESS_EVENT));
 }
