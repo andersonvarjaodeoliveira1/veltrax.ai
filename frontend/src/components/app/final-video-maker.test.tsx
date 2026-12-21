@@ -29,7 +29,7 @@ it("escolhe o estilo, cria o vídeo final e mostra o resultado com o botão de b
   const done = await screen.findByTestId("final-done", {}, { timeout: 8000 });
   expect(done).toHaveTextContent("14s");
   expect(screen.getByRole("link", { name: /Baixar o vídeo/ })).toHaveAttribute("href", "/api/multiplier/final/abc/file?download=1");
-});
+}, 15_000); // espera de verdade as consultas de andamento (uns 4,5 s): no limite padrão de 5 s falha em máquina lenta
 
 it("mostra o aviso de limite quando o servidor recusa", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "x" }), { status: 409 })));
