@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -81,19 +82,21 @@ test("administrador: guarda o produto na vitrine, monta o fluxo, e a galeria mar
   await studio.getByTestId("looks-pose").filter({ hasText: "Caminhada até a câmera" }).getByRole("button", { name: "Usar no fluxo" }).click();
   if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-prompts.png", fullPage: true });
 
-  // Fluxo: a pose marcada na outra página veio junto
-  await menu.getByRole("link", { name: "Fluxo", exact: true }).click();
+  // "Gerar look" na Vitrine abre o fluxo com o produto marcado; a influencer e as poses já estão escolhidas
+  await menu.getByRole("link", { name: "Vitrine", exact: true }).click();
+  await product.getByRole("button", { name: "Gerar look com Conjunto rosa de alcinha" }).click();
   await expect(page).toHaveURL(/\/looks$/);
   const flow = studio.getByTestId("looks-flow");
-  await expect(flow.getByRole("button", { name: "Enviar ao Flow" })).toBeDisabled();
-  await flow.getByLabel("Influencer", { exact: true }).selectOption({ label: "Camila" });
-  await flow.getByRole("button", { name: "Usar Conjunto rosa de alcinha" }).click();
+  await expect(flow.getByRole("button", { name: "Tirar Conjunto rosa de alcinha" })).toBeVisible();
+  await expect(flow.getByRole("radio", { name: "Camila" })).toBeChecked();
   await expect(flow.getByTestId("looks-summary")).toContainText("1 produto com 3 poses: 3 vídeos");
+  await expect(flow.getByRole("button", { name: "Enviar ao Flow" })).toBeEnabled();
   if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-fluxo.png", fullPage: true });
   await flow.getByRole("button", { name: "Enviar ao Flow" }).click();
   const row = flow.getByTestId("looks-queue-item");
   await expect(row.getByText("Parou")).toBeVisible({ timeout: 15_000 });
   await expect(row.getByText(/Não encontrei a extensão do Flow neste navegador/)).toBeVisible();
+  await expect(row.getByRole("link", { name: "Conectar ao Flow" })).toHaveAttribute("href", "/conectar-flow");
 
   // O envio ficou registrado com o nome do pacote; o resultado chega com esse nome (aqui, pelo banco).
   const runs = await prisma.$queryRawUnsafe<{ user_id: string; package: string; influencer: string; poses: string }[]>("SELECT user_id, package, influencer, poses FROM look_runs");
@@ -175,4 +178,46 @@ test("administrador libera para os membros: aparece no menu e na tela inicial de
   await member.goto("/looks/vitrine");
   await expect(member.getByTestId("looks-closed")).toBeVisible();
   await context.close();
+});
+
+test("caminho curto: solta a foto no fluxo e envia, sem passar pela Vitrine nem preencher nada", async ({ page }) => {
+  await cleanUp();
+  await skipTutorial(page);
+  await signIn(page, seed.admin.email, seed.admin.password);
+  await page.goto("/looks");
+  const flow = page.getByTestId("looks-flow");
+  await expect(flow.getByTestId("looks-summary")).toContainText("Adicione a foto de um produto para começar.");
+  await expect(flow.getByRole("button", { name: "Enviar ao Flow" })).toBeDisabled();
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-facil-vazio.png", fullPage: true });
+
+  // Foto com nome de câmera: entra na vitrine como "Produto 1", já marcada.
+  await flow.getByLabel("Fotos dos produtos").setInputFiles({ name: "IMG_2031.jpg", mimeType: "image/jpeg", buffer: fs.readFileSync(PHOTO) });
+  await expect(flow.getByRole("button", { name: "Tirar Produto 1" })).toBeVisible();
+  await expect(flow.getByRole("radio", { name: "Camila" })).toBeChecked();
+  await expect(flow.getByTestId("looks-summary")).toContainText("1 produto com 2 poses: 2 vídeos");
+  const send = flow.getByRole("button", { name: "Enviar ao Flow" });
+  await expect(send).toBeEnabled();
+  await expect(send).toBeInViewport(); // a barra de envio acompanha a rolagem: o botão está à mão sem descer a página
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-facil-pronto.png" });
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-facil-inteira.png", fullPage: true });
+
+  // A influencer escolhida fica lembrada para a próxima vez.
+  await flow.getByRole("radio", { name: "Bruna" }).click();
+  await send.click();
+  const row = flow.getByTestId("looks-queue-item");
+  await expect(row.getByText("Parou")).toBeVisible({ timeout: 15_000 });
+  const runs = await prisma.$queryRawUnsafe<{ package: string }[]>("SELECT package FROM look_runs");
+  expect(runs).toHaveLength(1);
+  expect(runs[0].package).toMatch(/^Look [0-9a-f]{8} Produto 1 com Bruna$/);
+  // Voltando depois: a influencer está lembrada e o único produto da vitrine já vem marcado. É só enviar de novo.
+  await page.reload();
+  await expect(flow.getByRole("radio", { name: "Bruna" })).toBeChecked();
+  await expect(flow.getByRole("button", { name: "Tirar Produto 1" })).toBeVisible();
+  await expect(flow.getByRole("button", { name: "Enviar ao Flow" })).toBeEnabled();
+  await expect(page.locator("html")).toHaveJSProperty("scrollWidth", 1280);
+
+  if (process.env.FOTO_LOOKS) {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.screenshot({ path: "/tmp/looks-facil-celular.png", fullPage: true });
+  }
 });

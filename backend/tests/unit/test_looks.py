@@ -132,16 +132,27 @@ async def test_vitrine_guarda_a_foto_regravada_e_os_dados_do_produto(site):
     assert not list((site.root / admin).glob("*.jpg"))
 
 
-async def test_vitrine_recusa_sem_foto_sem_nome_arquivo_que_nao_e_foto_e_acima_do_limite(site, monkeypatch):
+async def test_vitrine_recusa_sem_foto_arquivo_que_nao_e_foto_e_acima_do_limite(site, monkeypatch):
     admin = await site.add_user(admin=True)
     assert (await site.post("/looks/products", headers=signed(admin), data={"name": "Sem foto"})).status_code == 400
-    assert (await add(site, admin, name="   ")).status_code == 400
     broken = await site.post("/looks/products", headers=signed(admin), data={"name": "Texto"}, files={"image": ("a.jpg", io.BytesIO(b"isto nao e foto"), "image/jpeg")})
     assert broken.status_code == 400 and "PNG, JPG ou WebP" in broken.json()["detail"]
     monkeypatch.setattr(looks, "MAX_PRODUCTS", 1)
     assert (await add(site, admin)).status_code == 200
     full = await add(site, admin)
     assert full.status_code == 413 and "limite de 1 produtos" in full.json()["detail"]
+
+
+async def test_foto_solta_no_fluxo_entra_sem_nome_e_o_servidor_numera(site):
+    admin = await site.add_user(admin=True)
+    first = await add(site, admin, name="", code="", link="", influencer="", look="")
+    assert first.status_code == 200 and first.json()["product"]["name"] == "Produto 1"
+    assert (await add(site, admin, name="   ")).json()["product"]["name"] == "Produto 2"
+    assert (await add(site, admin, name="Vestido vermelho")).json()["product"]["name"] == "Vestido vermelho"
+    # A descrição lida pela IA chega depois, sem mexer no resto.
+    product = first.json()["product"]
+    updated = await site.put(f"/looks/products/{product['id']}", headers=signed(admin), json={"look": "red crop top and white shorts"})
+    assert updated.status_code == 200 and updated.json()["product"]["look"] == "red crop top and white shorts" and updated.json()["product"]["name"] == "Produto 1"
 
 
 async def test_cada_administrador_so_ve_a_propria_vitrine(site):

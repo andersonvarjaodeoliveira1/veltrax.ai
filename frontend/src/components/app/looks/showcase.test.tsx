@@ -40,7 +40,7 @@ it("lista os produtos com ID e influencer, busca pelo nome ou pelo ID e filtra p
   expect(cards()).toHaveLength(1);
 });
 
-it("adicionar: pede foto e nome, lê a roupa com IA e guarda", async () => {
+it("adicionar: só a foto é obrigatória, a roupa é lida sozinha e o nome vem do arquivo quando ele diz algo", async () => {
   render(<Showcase products={[]} limit={400} influencers={["Camila"]} onChanged={onChanged} />);
   fireEvent.click(screen.getByRole("button", { name: "Adicionar o primeiro produto" }));
   const form = screen.getByTestId("looks-product-form");
@@ -48,20 +48,43 @@ it("adicionar: pede foto e nome, lê a roupa com IA e guarda", async () => {
   expect(within(form).getByRole("alert")).toHaveTextContent("Escolha a foto do produto.");
   fireEvent.change(within(form).getByLabelText("Foto do produto"), { target: { files: [new File(["x"], "nota.pdf", { type: "application/pdf" })] } });
   expect(within(form).getByRole("alert")).toHaveTextContent("Envie a foto em PNG, JPG ou WebP.");
-  const file = new File(["x"], "foto.jpg", { type: "image/jpeg" });
+  const file = new File(["x"], "conjunto-rosa.jpg", { type: "image/jpeg" });
   fireEvent.change(within(form).getByLabelText("Foto do produto"), { target: { files: [file] } });
-  fireEvent.click(within(form).getByRole("button", { name: "Guardar na vitrine" }));
-  expect(within(form).getByRole("alert")).toHaveTextContent("Dê um nome ao produto.");
-  fireEvent.change(within(form).getByLabelText("Nome do produto"), { target: { value: "Conjunto rosa" } });
-  fireEvent.change(within(form).getByLabelText("ID do produto na loja (opcional)"), { target: { value: "1729384756" } });
-  fireEvent.click(within(form).getByRole("button", { name: "Ler a foto com IA" }));
   await flush();
+  expect(api.describe).toHaveBeenCalledTimes(1);
+  expect(within(form).getByLabelText("Nome do produto (opcional)")).toHaveValue("conjunto rosa");
   expect(within(form).getByLabelText("Descrição da roupa (em inglês, vai no prompt)")).toHaveValue("pink two-piece set");
+  fireEvent.change(within(form).getByLabelText("Nome do produto (opcional)"), { target: { value: "" } });
+  fireEvent.change(within(form).getByLabelText("ID do produto na loja (opcional)"), { target: { value: "1729384756" } });
   fireEvent.click(within(form).getByRole("button", { name: "Guardar na vitrine" }));
   await flush();
-  expect(api.addProduct).toHaveBeenCalledWith({ image: file, name: "Conjunto rosa", code: "1729384756", link: "", influencer: "", look: "pink two-piece set" });
+  // Sem nome, vai vazio: o servidor chama de "Produto 1, 2, 3".
+  expect(api.addProduct).toHaveBeenCalledWith({ image: file, name: "", code: "1729384756", link: "", influencer: "", look: "pink two-piece set" });
   expect(onChanged).toHaveBeenCalledTimes(1);
   expect(screen.queryByTestId("looks-product-form")).toBeNull();
+});
+
+it("a leitura automática não apaga o que a pessoa escreveu, e falha dela não vira erro na tela", async () => {
+  api.describe.mockRejectedValueOnce(new Error("Cadastre a sua chave de IA em Minhas APIs."));
+  render(<Showcase products={[]} limit={400} influencers={[]} onChanged={onChanged} />);
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar o primeiro produto" }));
+  const form = screen.getByTestId("looks-product-form");
+  fireEvent.change(within(form).getByLabelText("Foto do produto"), { target: { files: [new File(["x"], "IMG_2031.jpg", { type: "image/jpeg" })] } });
+  await flush();
+  expect(within(form).queryByRole("alert")).toBeNull();
+  expect(within(form).getByLabelText("Nome do produto (opcional)")).toHaveValue("");
+  // Pedindo na mão, o erro aparece.
+  api.describe.mockRejectedValueOnce(new Error("Cadastre a sua chave de IA em Minhas APIs."));
+  fireEvent.click(within(form).getByRole("button", { name: "Ler a foto com IA" }));
+  await flush();
+  expect(within(form).getByRole("alert")).toHaveTextContent("Cadastre a sua chave de IA em Minhas APIs.");
+});
+
+it("Gerar look no cartão manda o produto para o fluxo", () => {
+  const onUse = vi.fn();
+  render(<Showcase products={products} limit={400} influencers={[]} onChanged={onChanged} onUse={onUse} />);
+  fireEvent.click(screen.getByRole("button", { name: "Gerar look com Vestido vermelho" }));
+  expect(onUse).toHaveBeenCalledWith("p2");
 });
 
 it("apagar pede confirmação, e editar salva só o que a pessoa mudou no cartão", async () => {

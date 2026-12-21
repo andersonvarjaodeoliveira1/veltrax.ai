@@ -6,8 +6,9 @@ const api = vi.hoisted(() => ({ status: vi.fn(), setAudience: vi.fn(), products:
 vi.mock("next/navigation", () => ({ usePathname: () => nav.path, useRouter: () => ({ push: nav.push }) }));
 vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: { user: { id: "u1" } }, isPending: false }) }));
 vi.mock("@/lib/looks-api", async (original) => ({ ...(await original<typeof import("@/lib/looks-api")>()), looksApi: api }));
-vi.mock("./look-flow", () => ({ MAX_FLOW_POSES: 6, LookFlow: ({ poses, onOpenShowcase }: { poses: string[]; onOpenShowcase: () => void }) => (
-  <div data-testid="flow">poses {poses.join(",")}<button type="button" onClick={onOpenShowcase}>Abrir a Vitrine</button></div>
+vi.mock("./look-flow", () => ({ MAX_FLOW_POSES: 6, LookFlow: ({ poses, active, pickRequest, onOpenShowcase, onOpenGallery }: { poses: string[]; active: boolean; pickRequest: { id: string } | null; onOpenShowcase: () => void; onOpenGallery: () => void }) => (
+  <div data-testid="flow" data-active={String(active)}>poses {poses.join(",")} pedido {pickRequest?.id ?? "nenhum"}
+    <button type="button" onClick={onOpenShowcase}>Abrir a Vitrine</button><button type="button" onClick={onOpenGallery}>Abrir a Galeria</button></div>
 ) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -16,8 +17,8 @@ import { LooksFrame, useLooks } from "./looks-frame";
 
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 function Child() {
-  const { products, poses, togglePose } = useLooks();
-  return <div data-testid="child">{products?.length ?? "?"} produtos, poses {poses.join(",")}<button type="button" onClick={() => togglePose("caminhada")}>Usar caminhada</button></div>;
+  const { products, poses, togglePose, pickForFlow } = useLooks();
+  return <div data-testid="child">{products?.length ?? "?"} produtos, poses {poses.join(",")}<button type="button" onClick={() => togglePose("caminhada")}>Usar caminhada</button><button type="button" onClick={() => pickForFlow("p1")}>Gerar look</button></div>;
 }
 async function open(path: string) {
   nav.path = path;
@@ -28,6 +29,7 @@ async function open(path: string) {
 
 beforeEach(() => {
   window.sessionStorage.clear();
+  window.localStorage.clear();
   nav.push.mockReset();
   api.status.mockReset().mockResolvedValue({ can_view: true, admin: true, open: false, audience: "admin" });
   api.setAudience.mockReset().mockResolvedValue({ ok: true, audience: "members" });
@@ -49,8 +51,11 @@ it("cada página tem o seu título, e o fluxo fica montado (escondido) fora da p
   const view = await open("/looks");
   expect(screen.getByRole("heading", { level: 1, name: "Fluxo de looks (teste)" })).toBeInTheDocument();
   expect(screen.getByTestId("flow")).toBeVisible();
+  expect(screen.getByTestId("flow")).toHaveAttribute("data-active", "true");
   fireEvent.click(screen.getByRole("button", { name: "Abrir a Vitrine" }));
   expect(nav.push).toHaveBeenCalledWith("/looks/vitrine");
+  fireEvent.click(screen.getByRole("button", { name: "Abrir a Galeria" }));
+  expect(nav.push).toHaveBeenLastCalledWith("/looks/galeria");
 
   nav.path = "/looks/prompts";
   view.rerender(<LooksFrame><Child /></LooksFrame>);
@@ -59,7 +64,12 @@ it("cada página tem o seu título, e o fluxo fica montado (escondido) fora da p
   // A pose marcada na página de Prompts chega ao fluxo, que continua montado.
   fireEvent.click(screen.getByRole("button", { name: "Usar caminhada" }));
   expect(screen.getByTestId("flow")).toHaveTextContent("poses espelho-zoom,giro,caminhada");
+  expect(screen.getByTestId("flow")).toHaveAttribute("data-active", "false");
   expect(screen.getByTestId("child")).toHaveTextContent("1 produtos");
+  // "Gerar look" na Vitrine: o produto chega marcado no fluxo e a página do fluxo abre.
+  fireEvent.click(screen.getByRole("button", { name: "Gerar look" }));
+  expect(screen.getByTestId("flow")).toHaveTextContent("pedido p1");
+  expect(nav.push).toHaveBeenLastCalledWith("/looks");
 
   const pages = within(screen.getByRole("navigation", { name: "Páginas do Looks com IA" }));
   expect(pages.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/looks", "/looks/vitrine", "/looks/prompts", "/looks/galeria"]);
@@ -105,4 +115,12 @@ it("membro com a tela liberada não vê a escolha de quem usa e pode mandar feed
   fireEvent.click(notice.getByRole("button", { name: "conte pra gente" }));
   expect(asked).toHaveBeenCalledTimes(1);
   window.removeEventListener("cg-abrir-sugestao", asked);
+});
+
+it("as poses da última vez voltam marcadas", async () => {
+  const first = await open("/looks/prompts");
+  fireEvent.click(screen.getByRole("button", { name: "Usar caminhada" }));
+  first.unmount();
+  await open("/looks");
+  expect(screen.getByTestId("flow")).toHaveTextContent("poses espelho-zoom,giro,caminhada");
 });

@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { useSession } from "@/lib/auth-client";
 import { loadModels } from "@/lib/influencer-models";
 import { LOOK_PAGES, lookPageFor, type LookPageId } from "@/lib/look-pages";
-import { lookPersonas } from "@/lib/look-prompts";
+import { LOOK_POSES, lookPersonas } from "@/lib/look-prompts";
 import { looksApi, rememberLooksAccess, type LookAccess, type LookAudience, type LookItem, type LookProduct } from "@/lib/looks-api";
 import { OPEN_SUGGESTION_EVENT } from "@/lib/suggestion";
 import { LOOK_PAGE_ICONS } from "./icons";
@@ -20,7 +20,11 @@ type LooksValue = {
   products: LookProduct[] | null; limit: number; reloadProducts: () => void;
   items: LookItem[] | null; galleryError: string; reloadGallery: () => void;
   poses: string[]; togglePose: (id: string) => void; influencers: string[];
+  /** Marca o produto no fluxo e abre a página do Fluxo (o botão "Gerar look" da Vitrine). */
+  pickForFlow: (productId: string) => void;
 };
+const POSES_KEY = "cg-looks-poses";
+const DEFAULT_POSES = ["espelho-zoom", "giro"];
 const LooksContext = createContext<LooksValue | null>(null);
 
 /** O que as páginas do Looks dividem: a vitrine, a galeria e as poses marcadas para o fluxo. */
@@ -58,7 +62,16 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<LookItem[] | null>(null);
   const [error, setError] = useState("");
   const [galleryError, setGalleryError] = useState("");
-  const [poses, setPoses] = useState<string[]>(["espelho-zoom", "giro"]);
+  // As poses da última vez ficam lembradas neste navegador: quem volta só solta a foto e envia.
+  const [poses, setPoses] = useState<string[]>(DEFAULT_POSES);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(POSES_KEY) || "null") as unknown;
+      const valid = Array.isArray(saved) ? saved.filter((id): id is string => LOOK_POSES.some((pose) => pose.id === id)).slice(0, MAX_FLOW_POSES) : [];
+      if (valid.length) setPoses(valid);
+    } catch { /* fica com as duas de partida */ }
+  }, []);
+  const [pickRequest, setPickRequest] = useState<{ id: string; n: number } | null>(null);
   const [influencers, setInfluencers] = useState<string[]>([]);
   useEffect(() => { setInfluencers(lookPersonas(loadModels()).map((item) => item.name)); }, []);
 
@@ -80,10 +93,15 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(timer);
   }, [allowed, page.id, reloadGallery]);
 
-  const togglePose = useCallback((id: string) => setPoses((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length >= MAX_FLOW_POSES ? current : [...current, id]), []);
+  const togglePose = useCallback((id: string) => setPoses((current) => {
+    const next = current.includes(id) ? current.filter((item) => item !== id) : current.length >= MAX_FLOW_POSES ? current : [...current, id];
+    try { window.localStorage.setItem(POSES_KEY, JSON.stringify(next)); } catch { /* só não lembra */ }
+    return next;
+  }), []);
+  const pickForFlow = useCallback((productId: string) => { setPickRequest((current) => ({ id: productId, n: (current?.n ?? 0) + 1 })); router.push("/looks"); }, [router]);
   const value = useMemo<LooksValue>(() => ({
-    products, limit, reloadProducts: () => void reloadProducts(), items, galleryError, reloadGallery: () => void reloadGallery(), poses, togglePose, influencers,
-  }), [products, limit, reloadProducts, items, galleryError, reloadGallery, poses, togglePose, influencers]);
+    products, limit, reloadProducts: () => void reloadProducts(), items, galleryError, reloadGallery: () => void reloadGallery(), poses, togglePose, influencers, pickForFlow,
+  }), [products, limit, reloadProducts, items, galleryError, reloadGallery, poses, togglePose, influencers, pickForFlow]);
 
   const count = (id: LookPageId) => id === "vitrine" && products ? products.length : id === "galeria" && items ? items.filter((entry) => entry.review !== "rejected").length : null;
 
@@ -107,7 +125,8 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
               </nav>
               {error ? <p className="rounded-[14px] border border-[#E5484D]/30 bg-[#E5484D]/10 p-4 text-sm text-white/85">Não consegui carregar a vitrine: {error}</p> : null}
               <div hidden={page.id !== "fluxo"}>
-                <LookFlow products={products} poses={poses} onTogglePose={togglePose} onOpenShowcase={() => router.push("/looks/vitrine")} onResults={() => void reloadGallery()} />
+                <LookFlow products={products} poses={poses} active={page.id === "fluxo"} pickRequest={pickRequest} onTogglePose={togglePose} onProductsChanged={reloadProducts}
+                  onOpenShowcase={() => router.push("/looks/vitrine")} onOpenGallery={() => router.push("/looks/galeria")} onResults={() => void reloadGallery()} />
               </div>
               {children}
             </div>

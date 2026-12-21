@@ -146,12 +146,11 @@ async def add_product(request: Request, db: AsyncSession = Depends(get_db)):
     fixed = await asyncio.to_thread(_normalize_photo, data)
     if not fixed:
         raise HTTPException(status_code=400, detail="Não consegui ler a foto. Envie PNG, JPG ou WebP.")
-    name = _line(form.get("name"), 120)
-    if not name:
-        raise HTTPException(status_code=400, detail="Dê um nome ao produto.")
     count = (await db.execute(text("SELECT COUNT(*) FROM look_products WHERE user_id = :u AND deleted_at IS NULL"), {"u": user_id})).scalar() or 0
     if count >= _limit(admin):
         raise HTTPException(status_code=413, detail=f"A vitrine chegou ao limite de {_limit(admin)} produtos. Apague os que não usa mais.")
+    # O nome é opcional: quem solta a foto direto no fluxo não precisa preencher nada, e renomeia depois na Vitrine.
+    name = _line(form.get("name"), 120) or f"Produto {count + 1}"
     product_id = str(uuid.uuid4())
     folder = _root() / user_id
     folder.mkdir(parents=True, exist_ok=True)
