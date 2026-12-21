@@ -4,7 +4,7 @@ export type LookPage = { id: LookPageId; href: string; name: string; title: stri
 
 export const LOOKS_GROUP = "Looks com IA";
 export const LOOK_PAGES: LookPage[] = [
-  { id: "fluxo", href: "/looks", name: "Fluxo", title: "Fluxo de looks", text: "Escolha a influencer, os produtos e as poses, e mande tudo de uma vez para o Flow." },
+  { id: "fluxo", href: "/looks", name: "Fluxo", title: "Fluxo de looks", text: "Solte a foto do produto e envie para o Flow. A influencer e as poses já vêm escolhidas, e você troca se quiser." },
   { id: "vitrine", href: "/looks/vitrine", name: "Vitrine", title: "Vitrine de produtos", text: "Guarde cada produto uma vez, com a foto e o ID da loja, para usar em qualquer fluxo." },
   { id: "prompts", href: "/looks/prompts", name: "Prompts", title: "Prompts de poses", text: "Poses prontas de prova de roupa, com o prompt da foto e o do vídeo. Copie ou use no fluxo." },
   { id: "galeria", href: "/looks/galeria", name: "Galeria", title: "Galeria de looks", text: "O que o Flow já devolveu, por produto e influencer. Compare com a foto, aprove e marque o que foi postado." },

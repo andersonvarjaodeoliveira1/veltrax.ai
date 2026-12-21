@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ClipboardCopy, ImagePlus, Loader2, Pencil, Sparkles, Trash2, X } from "lucide-react";
+import { Check, ClipboardCopy, ImagePlus, Loader2, Pencil, Play, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { productNameFromFile } from "@/lib/look-prompts";
 import { describeLook, looksApi, productImageUrl, type LookProduct } from "@/lib/looks-api";
 import { card, chip, field, label, primary, quiet } from "./ui";
 
@@ -11,7 +12,7 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const empty = { name: "", code: "", link: "", influencer: "", look: "" };
 
 /** Vitrine: os produtos da pessoa, com foto e ID, guardados uma vez para usar em qualquer fluxo e com qualquer influencer. */
-export function Showcase({ products, limit, influencers, onChanged }: { products: LookProduct[] | null; limit: number; influencers: string[]; onChanged: () => void }) {
+export function Showcase({ products, limit, influencers, onChanged, onUse }: { products: LookProduct[] | null; limit: number; influencers: string[]; onChanged: () => void; onUse?: (productId: string) => void }) {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
@@ -57,7 +58,7 @@ export function Showcase({ products, limit, influencers, onChanged }: { products
       {products && products.length > 0 && shown.length === 0 ? <p className={`${card} p-5 text-sm text-white/70`}>Nenhum produto com esse filtro. Limpe a busca para ver todos.</p> : null}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {shown.map((product) => <ProductCard key={product.id} product={product} influencers={influencers} onChanged={onChanged} />)}
+        {shown.map((product) => <ProductCard key={product.id} product={product} influencers={influencers} onChanged={onChanged} onUse={onUse} />)}
       </div>
     </section>
   );
@@ -76,6 +77,8 @@ function ProductForm({ influencers, onCancel, onSaved }: { influencers: string[]
     if (!IMAGE_TYPES.includes(file.type)) { setError("Envie a foto em PNG, JPG ou WebP."); return; }
     setError("");
     setImage(file);
+    setValues((current) => (current.name.trim() ? current : { ...current, name: productNameFromFile(file.name) }));
+    void read(file, true); // a descrição da roupa já vem preenchida; a pessoa só confere
   };
   useEffect(() => {
     if (!image) { setPreview(""); return; }
@@ -84,10 +87,12 @@ function ProductForm({ influencers, onCancel, onSaved }: { influencers: string[]
     return () => URL.revokeObjectURL(url);
   }, [image]);
   // Ctrl+V com a foto copiada cola direto aqui.
+  const takeRef = useRef(take);
+  takeRef.current = take;
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const file = [...(event.clipboardData?.files ?? [])].find((item) => IMAGE_TYPES.includes(item.type));
-      if (file) { event.preventDefault(); take(file); }
+      if (file) { event.preventDefault(); takeRef.current(file); }
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -95,19 +100,20 @@ function ProductForm({ influencers, onCancel, onSaved }: { influencers: string[]
 
   const set = (key: keyof typeof empty) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setValues((current) => ({ ...current, [key]: event.target.value }));
 
-  async function read() {
-    if (!image || busy) return;
-    setBusy("read"); setError("");
+  // `quiet`: leitura automática ao escolher a foto. Não apaga o que a pessoa já escreveu nem mostra erro se falhar.
+  async function read(file: File | null = image, quiet = false) {
+    if (!file || busy) return;
+    setBusy("read"); if (!quiet) setError("");
     try {
-      const look = await describeLook(image);
-      if (look) setValues((current) => ({ ...current, look })); else setError("Não achei um produto nessa foto. Escreva a descrição à mão.");
-    } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
+      const look = await describeLook(file);
+      if (look) setValues((current) => (quiet && current.look.trim() ? current : { ...current, look }));
+      else if (!quiet) setError("Não achei um produto nessa foto. Escreva a descrição à mão.");
+    } catch (e) { if (!quiet) setError((e as Error).message); } finally { setBusy(""); }
   }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!image) { setError("Escolha a foto do produto."); return; }
-    if (!values.name.trim()) { setError("Dê um nome ao produto."); return; }
     setBusy("save"); setError("");
     try {
       await looksApi.addProduct({ image, ...values });
@@ -130,7 +136,7 @@ function ProductForm({ influencers, onCancel, onSaved }: { influencers: string[]
         <input ref={input} type="file" accept={IMAGE_TYPES.join(",")} className="sr-only" aria-label="Foto do produto" onChange={(event) => take(event.target.files?.[0])} />
       </div>
       <div className="grid content-start gap-3">
-        <div className="grid gap-1"><label htmlFor="look-name" className={label}>Nome do produto</label><input id="look-name" value={values.name} onChange={set("name")} maxLength={120} placeholder="Ex.: Conjunto rosa de alcinha" className={field} /></div>
+        <div className="grid gap-1"><label htmlFor="look-name" className={label}>Nome do produto (opcional)</label><input id="look-name" value={values.name} onChange={set("name")} maxLength={120} placeholder="Ex.: Conjunto rosa de alcinha. Sem nome, fica Produto 1, 2, 3" className={field} /></div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1"><label htmlFor="look-code" className={label}>ID do produto na loja (opcional)</label><input id="look-code" value={values.code} onChange={set("code")} maxLength={60} inputMode="numeric" placeholder="Ex.: 1729384756012345" className={field} /></div>
           <div className="grid gap-1">
@@ -143,8 +149,8 @@ function ProductForm({ influencers, onCancel, onSaved }: { influencers: string[]
         <div className="grid gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="look-look" className={label}>Descrição da roupa (em inglês, vai no prompt)</label>
-            <button type="button" onClick={() => void read()} disabled={!image || busy !== ""} className="ml-auto inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/15 px-3 text-xs text-white/80 disabled:opacity-50">
-              {busy === "read" ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Ler a foto com IA
+            <button type="button" onClick={() => void read()} disabled={!image || busy !== ""} aria-label="Ler a foto com IA" className="ml-auto inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/15 px-3 text-xs text-white/80 disabled:opacity-50">
+              {busy === "read" ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} {busy === "read" ? "Lendo a foto" : "Ler a foto com IA"}
             </button>
           </div>
           <textarea id="look-look" value={values.look} onChange={set("look")} maxLength={500} rows={3} placeholder="Ex.: pink two-piece set, halter crop top and high-waist shorts, soft floral print" className={field} />
@@ -152,7 +158,7 @@ function ProductForm({ influencers, onCancel, onSaved }: { influencers: string[]
         </div>
         {error ? <p role="alert" className="text-sm text-[#FF8A8E]">{error}</p> : null}
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={busy !== ""} className={primary}>{busy === "save" ? <Loader2 className="size-4 animate-spin" /> : null} Guardar na vitrine</button>
+          <button type="submit" disabled={busy === "save"} className={primary}>{busy === "save" ? <Loader2 className="size-4 animate-spin" /> : null} Guardar na vitrine</button>
           <button type="button" onClick={onCancel} className={quiet}>Cancelar</button>
         </div>
       </div>
@@ -160,7 +166,7 @@ function ProductForm({ influencers, onCancel, onSaved }: { influencers: string[]
   );
 }
 
-function ProductCard({ product, influencers, onChanged }: { product: LookProduct; influencers: string[]; onChanged: () => void }) {
+function ProductCard({ product, influencers, onChanged, onUse }: { product: LookProduct; influencers: string[]; onChanged: () => void; onUse?: (productId: string) => void }) {
   const [copied, setCopied] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -203,7 +209,8 @@ function ProductCard({ product, influencers, onChanged }: { product: LookProduct
           <h3 className="line-clamp-2 text-sm font-medium leading-snug text-white">{product.name}</h3>
           {product.code ? <p className="truncate text-xs tabular-nums text-white/60" title={product.code}>ID {product.code}</p> : <p className="text-xs text-white/40">Sem ID</p>}
           {!product.look ? <p className="text-xs text-[#F5B454]">Sem descrição da roupa</p> : null}
-          <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+          {onUse ? <button type="button" onClick={() => onUse(product.id)} className={`${quiet} mt-auto min-h-9 w-full px-3 text-xs text-white`} aria-label={`Gerar look com ${product.name}`}><Play className="size-3.5" /> Gerar look</button> : null}
+          <div className={`flex flex-wrap gap-1.5 ${onUse ? "" : "mt-auto pt-1"}`}>
             {product.code ? (
               <button type="button" onClick={() => void copy()} className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-full border border-white/15 px-3 text-xs text-white/80">
                 {copied ? <Check className="size-3.5" /> : <ClipboardCopy className="size-3.5" />} {copied ? "Copiado" : "Copiar ID"}

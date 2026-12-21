@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ startRun: vi.fn(), image: vi.fn(async () => "data:image/jpeg;base64,AAAA"), push: vi.fn() }));
+const api = vi.hoisted(() => ({ startRun: vi.fn(), image: vi.fn(async () => "data:image/jpeg;base64,AAAA"), push: vi.fn(), addProduct: vi.fn(), updateProduct: vi.fn(), describe: vi.fn() }));
 vi.mock("@/lib/looks-api", async (original) => ({
   ...(await original<typeof import("@/lib/looks-api")>()),
-  looksApi: { startRun: api.startRun }, productImageData: api.image,
+  looksApi: { startRun: api.startRun, addProduct: api.addProduct, updateProduct: api.updateProduct }, productImageData: api.image, describeLook: api.describe,
 }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/flow-push", () => ({ pushFlowPackage: api.push }));
 vi.mock("@/hooks/use-flow-connection", () => ({ useFlowConnection: () => ({ state: "connected", account: { plan: "Ultra", credits: 100, seenAt: 1 } }) }));
 vi.mock("@/components/app/flow-run-panel", () => ({ FlowRunPanel: () => <div data-testid="run-panel" /> }));
 
+import { toast } from "sonner";
 import { LookFlow } from "./look-flow";
 
 const products = [
@@ -19,14 +21,19 @@ const products = [
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const progress = (data: unknown) => act(async () => { window.dispatchEvent(new MessageEvent("message", { source: window, data: { source: "clipgringa-flow", type: "progress", data } })); await Promise.resolve(); });
 const onResults = vi.fn();
+const onOpenGallery = vi.fn();
+const noop = () => undefined;
 
 function open(poses = ["espelho-zoom", "giro"]) {
-  render(<LookFlow products={products} poses={poses} onTogglePose={() => undefined} onOpenShowcase={() => undefined} onResults={onResults} />);
+  render(<LookFlow products={products} poses={poses} onTogglePose={noop} onProductsChanged={noop} onOpenShowcase={noop} onOpenGallery={onOpenGallery} onResults={onResults} />);
 }
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  onResults.mockReset();
+  onResults.mockReset(); onOpenGallery.mockReset();
+  window.localStorage.clear();
+  Object.assign(URL, { createObjectURL: vi.fn(() => "blob:foto"), revokeObjectURL: vi.fn() });
+  api.addProduct.mockReset(); api.updateProduct.mockReset().mockResolvedValue({ product: {} }); api.describe.mockReset().mockResolvedValue("");
   api.push.mockReset().mockResolvedValue(true);
   api.startRun.mockReset().mockImplementation(async (productId: string) => productId === "p1"
     ? { id: "aaaaaaaa-0000-0000-0000-000000000001", package: "Look aaaaaaaa Conjunto rosa com Camila" }
@@ -34,22 +41,86 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-it("só libera o envio com influencer, produto e pose, e mostra quantos vídeos saem", async () => {
+it("a influencer e as poses já vêm escolhidas: basta marcar o produto para o envio ficar liberado", async () => {
   open();
   const send = screen.getByRole("button", { name: "Enviar ao Flow" });
   expect(send).toBeDisabled();
-  expect(screen.getByText("Escolha a influencer.")).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Influencer"), { target: { value: "p-camila" } });
-  expect(screen.getByText("Marque pelo menos um produto.")).toBeInTheDocument();
+  expect(screen.getByTestId("looks-summary")).toHaveTextContent("Marque pelo menos um produto.");
+  expect(screen.getByRole("radio", { name: "Camila" })).toBeChecked();
   fireEvent.click(screen.getByRole("button", { name: "Usar Conjunto rosa" }));
+  expect(send).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: "Usar Vestido vermelho" }));
   expect(screen.getByTestId("looks-summary")).toHaveTextContent("2 produtos com 2 poses: 4 vídeos, cerca de 0 créditos");
-  expect(send).toBeEnabled();
+});
+
+it("foto solta no fluxo entra na vitrine sem formulário, já marcada, e a roupa é lida em segundo plano", async () => {
+  const saved = { id: "p9", name: "Produto 1", code: "", link: "", influencer: "", look: "", created_at: null };
+  api.addProduct.mockResolvedValue({ product: saved });
+  api.describe.mockResolvedValue("red crop top and white shorts");
+  api.startRun.mockResolvedValue({ id: "cccccccc-0000-0000-0000-000000000003", package: "Look cccccccc Produto 1 com Camila" });
+  const changed = vi.fn();
+  const view = render(<LookFlow products={[]} poses={["giro"]} onTogglePose={noop} onProductsChanged={changed} onOpenShowcase={noop} onOpenGallery={onOpenGallery} onResults={onResults} />);
+  expect(screen.getByTestId("looks-summary")).toHaveTextContent("Adicione a foto de um produto para começar.");
+  expect(screen.getByTestId("looks-drop")).toHaveTextContent("Escolher as fotos dos produtos");
+
+  const photo = new File(["x"], "IMG_2031.jpg", { type: "image/jpeg" });
+  fireEvent.drop(screen.getByTestId("looks-step-product"), { dataTransfer: { files: [photo, new File(["x"], "nota.pdf", { type: "application/pdf" })] } });
+  expect(screen.getByTestId("looks-uploading")).toBeInTheDocument();
+  await flush();
+  // Nome de câmera não vira nome de produto: vai vazio e o servidor chama de "Produto 1".
+  expect(api.addProduct).toHaveBeenCalledTimes(1);
+  expect(api.addProduct).toHaveBeenCalledWith({ image: photo, name: "", code: "", link: "", influencer: "", look: "" });
+  expect(api.updateProduct).toHaveBeenCalledWith("p9", { look: "red crop top and white shorts" });
+  expect(changed).toHaveBeenCalled();
+  expect(screen.queryByTestId("looks-uploading")).toBeNull();
+
+  // A vitrine recarrega com o produto novo, que já está marcado: é só enviar.
+  view.rerender(<LookFlow products={[saved]} poses={["giro"]} onTogglePose={noop} onProductsChanged={changed} onOpenShowcase={noop} onOpenGallery={onOpenGallery} onResults={onResults} />);
+  expect(screen.getByRole("button", { name: "Tirar Produto 1" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("looks-summary")).toHaveTextContent("1 produto com 1 pose: 1 vídeo");
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao Flow" }));
+  await flush();
+  // A lista ainda não trazia a descrição, mas a leitura já tinha terminado: ela vai no prompt.
+  expect(JSON.parse(api.push.mock.calls[0][0] as string).videos[0].scenes[0].imagePrompt).toContain("red crop top and white shorts");
+});
+
+it("colar com Ctrl+V só vale na página do fluxo, arquivo que não é foto avisa, e erro do servidor aparece", async () => {
+  api.addProduct.mockRejectedValue(new Error("A vitrine chegou ao limite de 100 produtos. Apague os que não usa mais."));
+  const paste = (files: File[]) => act(async () => { const event = new Event("paste", { bubbles: true, cancelable: true }); Object.assign(event, { clipboardData: { files } }); window.dispatchEvent(event); await Promise.resolve(); });
+  const view = render(<LookFlow products={products} poses={["giro"]} active={false} onTogglePose={noop} onProductsChanged={noop} onOpenShowcase={noop} onOpenGallery={onOpenGallery} onResults={onResults} />);
+  await paste([new File(["x"], "image.png", { type: "image/png" })]);
+  expect(api.addProduct).not.toHaveBeenCalled();
+  view.rerender(<LookFlow products={products} poses={["giro"]} active onTogglePose={noop} onProductsChanged={noop} onOpenShowcase={noop} onOpenGallery={onOpenGallery} onResults={onResults} />);
+  await paste([new File(["x"], "image.png", { type: "image/png" })]);
+  await flush();
+  expect(api.addProduct).toHaveBeenCalledTimes(1);
+  expect(toast.error).toHaveBeenCalledWith("A vitrine chegou ao limite de 100 produtos. Apague os que não usa mais.");
+  fireEvent.change(screen.getByLabelText("Fotos dos produtos"), { target: { files: [new File(["x"], "nota.pdf", { type: "application/pdf" })] } });
+  expect(toast.error).toHaveBeenLastCalledWith("Envie as fotos em PNG, JPG ou WebP.");
+});
+
+it("vitrine com um produto só: ele já vem marcado, e desmarcar continua valendo", async () => {
+  render(<LookFlow products={[products[0]]} poses={["giro"]} onTogglePose={noop} onProductsChanged={noop} onOpenShowcase={noop} onOpenGallery={onOpenGallery} onResults={onResults} />);
+  expect(screen.getByRole("button", { name: "Enviar ao Flow" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Tirar Conjunto rosa" }));
+  expect(screen.getByRole("button", { name: "Usar Conjunto rosa" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Enviar ao Flow" })).toBeDisabled();
+});
+
+it("lembra a influencer da última vez, e o pedido da Vitrine já chega com o produto marcado", async () => {
+  open();
+  fireEvent.click(screen.getByRole("radio", { name: "Bruna" }));
+  cleanup();
+  render(<LookFlow products={products} poses={["giro"]} pickRequest={{ id: "p2", n: 1 }} onTogglePose={noop} onProductsChanged={noop} onOpenShowcase={noop} onOpenGallery={onOpenGallery} onResults={onResults} />);
+  expect(screen.getByRole("radio", { name: "Bruna" })).toBeChecked();
+  expect(screen.getByRole("button", { name: "Tirar Vestido vermelho" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Enviar ao Flow" }));
+  await flush();
+  expect(api.startRun).toHaveBeenCalledWith("p2", "Bruna", ["Giro completo"]);
 });
 
 it("manda um produto por vez: o segundo só vai quando a extensão diz que o primeiro terminou", async () => {
   open();
-  fireEvent.change(screen.getByLabelText("Influencer"), { target: { value: "p-camila" } });
   fireEvent.click(screen.getByRole("button", { name: "Selecionar todos (2)" }));
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao Flow" }));
   await flush();
@@ -78,6 +149,8 @@ it("manda um produto por vez: o segundo só vai quando a extensão diz que o pri
   await progress({ running: false, jobs: [{ file: "Look_aaaaaaaa_01_espelho-zoom.mp4", done: true, error: "" }, { file: "Look_aaaaaaaa_02_giro.mp4", done: true, error: "" }] });
   expect(within(rows()[0]).getByText("Pronto")).toBeInTheDocument();
   expect(onResults).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(rows()[0]).getByRole("button", { name: "Ver na Galeria" }));
+  expect(onOpenGallery).toHaveBeenCalledTimes(1);
   await act(async () => { vi.advanceTimersByTime(2600); });
   await flush();
   expect(api.startRun).toHaveBeenCalledTimes(2);
@@ -88,13 +161,13 @@ it("manda um produto por vez: o segundo só vai quando a extensão diz que o pri
 it("sem a extensão: para a fila, explica e deixa o resto esperando", async () => {
   api.push.mockResolvedValue(false);
   open();
-  fireEvent.change(screen.getByLabelText("Influencer"), { target: { value: "p-camila" } });
   fireEvent.click(screen.getByRole("button", { name: "Selecionar todos (2)" }));
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao Flow" }));
   await flush();
   const rows = screen.getAllByTestId("looks-queue-item");
   expect(within(rows[0]).getByText("Parou")).toBeInTheDocument();
   expect(within(rows[0]).getByText(/Não encontrei a extensão do Flow/)).toBeInTheDocument();
+  expect(within(rows[0]).getByRole("link", { name: "Conectar ao Flow" })).toHaveAttribute("href", "/conectar-flow");
   expect(within(rows[1]).getByText("Na fila")).toBeInTheDocument();
   expect(api.startRun).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Continuar a fila" })).toBeInTheDocument();
@@ -102,7 +175,6 @@ it("sem a extensão: para a fila, explica e deixa o resto esperando", async () =
 
 it("cena que falhou no Flow aparece no produto, e erro do servidor para a fila com a mensagem dele", async () => {
   open(["giro"]);
-  fireEvent.change(screen.getByLabelText("Influencer"), { target: { value: "p-camila" } });
   fireEvent.click(screen.getByRole("button", { name: "Usar Conjunto rosa" }));
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao Flow" }));
   await flush();
@@ -114,7 +186,6 @@ it("cena que falhou no Flow aparece no produto, e erro do servidor para a fila c
   cleanup();
   api.startRun.mockRejectedValue(new Error("Não encontrei esse produto na vitrine."));
   open(["giro"]);
-  fireEvent.change(screen.getByLabelText("Influencer"), { target: { value: "p-camila" } });
   fireEvent.click(screen.getByRole("button", { name: "Usar Conjunto rosa" }));
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao Flow" }));
   await flush();
@@ -122,21 +193,21 @@ it("cena que falhou no Flow aparece no produto, e erro do servidor para a fila c
   expect(api.push).toHaveBeenCalledTimes(1);
 });
 
-it("influencer descrita à mão entra no prompt, e vitrine vazia leva para a Vitrine", async () => {
+it("influencer descrita à mão entra no prompt, e o link leva para dar nome e ID na Vitrine", async () => {
   const openShowcase = vi.fn();
-  render(<LookFlow products={[]} poses={["giro"]} onTogglePose={() => undefined} onOpenShowcase={openShowcase} onResults={onResults} />);
-  fireEvent.click(screen.getByRole("button", { name: "Abrir a Vitrine" }));
+  render(<LookFlow products={products} poses={["giro"]} onTogglePose={noop} onProductsChanged={noop} onOpenShowcase={openShowcase} onOpenGallery={onOpenGallery} onResults={onResults} />);
+  fireEvent.click(screen.getByRole("button", { name: "Dar nome e ID na Vitrine" }));
   expect(openShowcase).toHaveBeenCalled();
   cleanup();
 
   open(["giro"]);
-  fireEvent.change(screen.getByLabelText("Influencer"), { target: { value: "outra" } });
-  expect(screen.getByText("Escolha a influencer.")).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Naty" } });
-  fireEvent.change(screen.getByLabelText("Como ela é (em inglês)"), { target: { value: "Brazilian woman, 27, long red hair" } });
   fireEvent.click(screen.getByRole("button", { name: "Usar Vestido vermelho" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Outra" }));
+  expect(screen.getByTestId("looks-summary")).toHaveTextContent("Descreva a influencer.");
+  fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Naty" } });
+  fireEvent.change(screen.getByLabelText("Como ela é"), { target: { value: "mulher brasileira, 27 anos, cabelo ruivo comprido" } });
   fireEvent.click(screen.getByRole("button", { name: "Enviar ao Flow" }));
   await flush();
   expect(api.startRun).toHaveBeenCalledWith("p2", "Naty", ["Giro completo"]);
-  expect(JSON.parse(api.push.mock.calls[0][0] as string).videos[0].scenes[0].imagePrompt).toContain("Brazilian woman, 27, long red hair");
+  expect(JSON.parse(api.push.mock.calls[0][0] as string).videos[0].scenes[0].imagePrompt).toContain("mulher brasileira, 27 anos, cabelo ruivo comprido");
 });

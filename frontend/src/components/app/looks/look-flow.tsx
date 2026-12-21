@@ -2,42 +2,115 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, Loader2, Play, Square } from "lucide-react";
+import { Check, ImagePlus, Loader2, Pencil, Play, Square } from "lucide-react";
+import { toast } from "sonner";
 
 import { FlowRunPanel, type FlowProgress } from "@/components/app/flow-run-panel";
 import { useFlowConnection } from "@/hooks/use-flow-connection";
 import { FLOW_CHOICES, LOWER_PRIORITY, defaultFlowCategory, effectiveFlowId, saveFlowCategory, visibleFlowChoices } from "@/lib/flow-models";
 import { pushFlowPackage } from "@/lib/flow-push";
 import { loadModels } from "@/lib/influencer-models";
-import { LOOK_POSES, buildLookPackage, lookFilePrefix, lookPersonas, type LookPersona } from "@/lib/look-prompts";
-import { looksApi, productImageData, productImageUrl, type LookProduct } from "@/lib/looks-api";
+import { LOOK_POSES, buildLookPackage, lookFilePrefix, lookPersonas, productNameFromFile, type LookPersona } from "@/lib/look-prompts";
+import { describeLook, looksApi, productImageData, productImageUrl, type LookProduct } from "@/lib/looks-api";
 import { takeKind, takeTag, withTake, type TakeKind } from "@/lib/take-kinds";
 import { card, chip, field, label, primary, quiet } from "./ui";
 
 export const MAX_FLOW_POSES = 6;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const SHOWN = 11; // com o botão de adicionar, duas fileiras no computador
+const CHOICE_KEY = "cg-looks-influencer";
 type QueueState = "fila" | "enviando" | "gerando" | "pronto" | "erro";
 type QueueItem = { product: LookProduct; state: QueueState; note: string; runId: string };
 const STATE_TEXT: Record<QueueState, string> = { fila: "Na fila", enviando: "Enviando ao Flow", gerando: "Gerando no Flow", pronto: "Pronto", erro: "Parou" };
 const NO_EXTENSION = "Não encontrei a extensão do Flow neste navegador. Ligue a extensão em Conectar ao Flow e envie de novo.";
+type Choice = { id: string; name: string; look: string };
 
-/** Fluxo de look em lote: influencer + produtos da vitrine + poses. Cada produto vira um envio ao Flow, um depois do outro. */
-export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResults }: {
-  products: LookProduct[] | null; poses: string[]; onTogglePose: (id: string) => void; onOpenShowcase: () => void; onResults: () => void;
+function savedChoice(): Choice {
+  try { const value = JSON.parse(window.localStorage.getItem(CHOICE_KEY) || "null") as Partial<Choice> | null; return { id: String(value?.id || ""), name: String(value?.name || ""), look: String(value?.look || "") }; } catch { return { id: "", name: "", look: "" }; }
+}
+
+/**
+ * Fluxo de look em lote, feito para ser o caminho mais curto: a pessoa solta (ou cola) a foto do produto aqui mesmo, a
+ * influencer e as poses já vêm escolhidas (as da última vez), e falta só apertar "Enviar ao Flow". Cada produto vira um
+ * envio ao Flow, um depois do outro. A foto solta aqui fica guardada na Vitrine, com a roupa lida pela IA em segundo plano.
+ */
+export function LookFlow({ products, poses, active = true, pickRequest = null, onTogglePose, onProductsChanged, onOpenShowcase, onOpenGallery, onResults }: {
+  products: LookProduct[] | null; poses: string[]; active?: boolean; pickRequest?: { id: string; n: number } | null;
+  onTogglePose: (id: string) => void; onProductsChanged: () => Promise<void> | void; onOpenShowcase: () => void; onOpenGallery: () => void; onResults: () => void;
 }) {
   const { state: flowState, account } = useFlowConnection(true, false);
+
+  // Influencer: a da última vez; na primeira, a primeira de Meus modelos ou a primeira pronta. Nunca começa vazio.
   const [personas, setPersonas] = useState<LookPersona[]>(() => lookPersonas([]));
-  useEffect(() => { setPersonas(lookPersonas(loadModels())); }, []);
-  const [personaId, setPersonaId] = useState("");
+  const [personaId, setPersonaId] = useState(() => lookPersonas([])[0]?.id ?? "outra");
   const [custom, setCustom] = useState({ name: "", look: "" });
+  useEffect(() => {
+    const list = lookPersonas(loadModels());
+    const saved = savedChoice();
+    setPersonas(list);
+    setCustom({ name: saved.name, look: saved.look });
+    setPersonaId(saved.id === "outra" && saved.look.trim() ? "outra" : list.some((item) => item.id === saved.id) ? saved.id : list[0]?.id ?? "outra");
+  }, []);
+  const remember = (id: string, values = custom) => { try { window.localStorage.setItem(CHOICE_KEY, JSON.stringify({ id, ...values })); } catch { /* só não lembra */ } };
+  const choose = (id: string) => { setPersonaId(id); remember(id); };
+  const describe = (values: { name: string; look: string }) => { setCustom(values); remember("outra", values); };
   const persona: LookPersona | null = personaId === "outra"
     ? (custom.look.trim() ? { id: "outra", name: custom.name.trim() || "Influencer", look: custom.look.trim(), setting: "", group: "Outra" } : null)
     : personas.find((item) => item.id === personaId) ?? null;
 
+  // Produtos: os da vitrine, mais as fotos soltas, coladas ou escolhidas aqui (que entram na vitrine e já ficam marcadas).
   const [picked, setPicked] = useState<string[]>([]);
   const [tag, setTag] = useState("");
+  const [all, setAll] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [uploads, setUploads] = useState<{ key: string; url: string }[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const reading = useRef<Record<string, Promise<void> | undefined>>({});
+  const looks = useRef<Record<string, string>>({});
   const tags = useMemo(() => [...new Set((products ?? []).map((item) => item.influencer).filter(Boolean))].sort(), [products]);
   const visible = (products ?? []).filter((item) => !tag || item.influencer === tag);
+  const shown = all ? visible : visible.filter((item, index) => index < SHOWN || picked.includes(item.id));
   const toggleProduct = (id: string) => setPicked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  useEffect(() => { if (pickRequest) setPicked((current) => current.includes(pickRequest.id) ? current : [...current, pickRequest.id]); }, [pickRequest]);
+  // Vitrine com um produto só: ele já vem marcado (não há o que escolher).
+  const loaded = products !== null;
+  const only = products?.length === 1 ? products[0].id : "";
+  useEffect(() => { if (loaded && only) setPicked((current) => (current.length ? current : [only])); }, [loaded, only]);
+
+  const addPhotos = useCallback(async (files: File[]) => {
+    const images = files.filter((file) => IMAGE_TYPES.includes(file.type));
+    if (!images.length) { toast.error("Envie as fotos em PNG, JPG ou WebP."); return; }
+    const pending = images.map((file, index) => ({ key: `${Date.now()}-${index}`, url: URL.createObjectURL(file), file }));
+    setUploads((current) => [...current, ...pending.map(({ key, url }) => ({ key, url }))]);
+    for (const item of pending) {
+      try {
+        const { product } = await looksApi.addProduct({ image: item.file, name: productNameFromFile(item.file.name), code: "", link: "", influencer: "", look: "" });
+        setPicked((current) => current.includes(product.id) ? current : [...current, product.id]);
+        await onProductsChanged();
+        // A descrição da roupa é lida em segundo plano: ajuda quando o Flow não aproveita a foto de referência.
+        // Se a leitura falhar (sem chave de IA, por exemplo), a foto vai como referência do mesmo jeito.
+        reading.current[product.id] = describeLook(item.file).then(async (look) => {
+          if (!look) return;
+          looks.current[product.id] = look;
+          await looksApi.updateProduct(product.id, { look });
+          await onProductsChanged();
+        }).catch(() => undefined);
+      } catch (error) { toast.error((error as Error).message); }
+      URL.revokeObjectURL(item.url);
+      setUploads((current) => current.filter((entry) => entry.key !== item.key));
+    }
+  }, [onProductsChanged]);
+
+  // Ctrl+V com a foto copiada entra direto, enquanto esta página é a que está na tela.
+  useEffect(() => {
+    if (!active) return;
+    const onPaste = (event: ClipboardEvent) => {
+      const files = [...(event.clipboardData?.files ?? [])].filter((file) => IMAGE_TYPES.includes(file.type));
+      if (files.length) { event.preventDefault(); void addPhotos(files); }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [active, addPhotos]);
 
   const [model, setModel] = useState(LOWER_PRIORITY.id);
   useEffect(() => { setModel(defaultFlowCategory(true)); }, []);
@@ -59,9 +132,12 @@ export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResu
     sending.current = true;
     patch(next.product.id, { state: "enviando", note: "" });
     try {
-      const run = await looksApi.startRun(next.product.id, persona.name, chosenPoses.map((pose) => pose.name));
+      // Foto que acabou de entrar: espera um pouco a leitura da roupa, para a descrição ir junto no prompt.
+      if (!next.product.look && reading.current[next.product.id]) await Promise.race([reading.current[next.product.id], new Promise((resolve) => window.setTimeout(resolve, 8000))]);
+      const product = next.product.look ? next.product : { ...next.product, look: looks.current[next.product.id] ?? "" };
+      const run = await looksApi.startRun(product.id, persona.name, chosenPoses.map((pose) => pose.name));
       const raw = buildLookPackage({
-        runId: run.id, persona, product: next.product, poses: chosenPoses, model: chosen,
+        runId: run.id, persona, product, poses: chosenPoses, model: chosen,
         lowerPriority: chosen.id === LOWER_PRIORITY.id, productImage: await productImageData(next.product.id),
       });
       const ok = await pushFlowPackage(raw, run.package);
@@ -127,51 +203,26 @@ export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResu
     void pushFlowPackage(JSON.stringify(pkg, null, 2), run.label);
   };
 
-  const missing = !persona ? "Escolha a influencer." : !chosenProducts.length ? "Marque pelo menos um produto." : !chosenPoses.length ? "Marque pelo menos uma pose." : "";
+  const missing = products !== null && products.length === 0 && !uploads.length ? "Adicione a foto de um produto para começar."
+    : !chosenProducts.length ? (uploads.length ? "Guardando a foto…" : "Marque pelo menos um produto.")
+    : !persona ? "Descreva a influencer." : !chosenPoses.length ? "Marque pelo menos uma pose." : "";
+  const drop = (event: React.DragEvent) => { event.preventDefault(); setDragging(false); void addPhotos([...(event.dataTransfer.files ?? [])]); };
 
   return (
     <section className="space-y-4" data-testid="looks-flow">
       {flowState === "no-extension" || flowState === "logged-out" ? (
-        <div className="rounded-[14px] border border-[#F5B454]/30 bg-[#F5B454]/10 p-4 text-sm text-white/85">
-          {flowState === "no-extension" ? "Não encontrei a extensão do Flow neste navegador." : "O Google Flow está aberto sem login."} As imagens e os vídeos são criados na sua conta do Flow, pela extensão.{" "}
-          <Link href="/conectar-flow" className="underline underline-offset-2">Conectar ao Flow</Link>
+        <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-[#F5B454]/30 bg-[#F5B454]/10 p-4 text-sm text-white/85">
+          <p className="min-w-0 flex-1">{flowState === "no-extension" ? "Antes de enviar, ligue a extensão do Flow neste navegador." : "Antes de enviar, entre na sua conta do Google Flow."} As imagens e os vídeos são criados lá.</p>
+          <Link href="/conectar-flow" className={quiet}>Conectar ao Flow</Link>
         </div>
       ) : null}
 
-      <div className={`${card} grid gap-4 p-5`}>
-        <div>
-          <h2 className="text-sm font-semibold text-white">1. Influencer</h2>
-          <p className="mt-1 text-sm text-white/60">Quem veste os looks. As de Meus modelos vêm do Avatar influencer.</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="grid gap-1">
-            <label htmlFor="look-persona" className={label}>Influencer</label>
-            <select id="look-persona" value={personaId} onChange={(event) => setPersonaId(event.target.value)} className={field}>
-              <option value="">Escolha</option>
-              {(["Meus modelos", "Prontas"] as const).map((group) => {
-                const list = personas.filter((item) => item.group === group);
-                return list.length ? <optgroup key={group} label={group}>{list.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup> : null;
-              })}
-              <option value="outra">Outra (descrever)</option>
-            </select>
-          </div>
-          {personaId === "outra" ? (
-            <div className="grid gap-1"><label htmlFor="look-persona-name" className={label}>Nome</label><input id="look-persona-name" value={custom.name} onChange={(event) => setCustom({ ...custom, name: event.target.value })} maxLength={40} className={field} /></div>
-          ) : null}
-        </div>
-        {personaId === "outra" ? (
-          <div className="grid gap-1">
-            <label htmlFor="look-persona-look" className={label}>Como ela é (em inglês)</label>
-            <textarea id="look-persona-look" value={custom.look} onChange={(event) => setCustom({ ...custom, look: event.target.value })} rows={2} maxLength={400} placeholder="Ex.: Brazilian woman, 27, long red hair, fair skin, green eyes" className={field} />
-          </div>
-        ) : persona ? <p className="text-xs leading-relaxed text-white/50">{persona.look}</p> : null}
-      </div>
-
-      <div className={`${card} grid gap-4 p-5`}>
+      <div className={`${card} grid gap-4 p-5 ${dragging ? "border-white/50" : ""}`} data-testid="looks-step-product"
+        onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={drop}>
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-white">2. Produtos</h2>
-            <p className="mt-1 text-sm text-white/60">Marque os looks da vitrine. Cada produto vira um envio ao Flow, com a foto dele como referência.</p>
+            <StepTitle n={1} done={chosenProducts.length > 0}>Foto do produto</StepTitle>
+            <p className="mt-1 text-sm text-white/60">Solte as fotos aqui, cole com Ctrl+V ou escolha do computador. Elas ficam guardadas na Vitrine para as próximas vezes.</p>
           </div>
           {visible.length > 1 ? (
             <button type="button" onClick={() => setPicked(picked.length >= visible.length ? [] : visible.map((item) => item.id))} className={quiet}>
@@ -179,11 +230,17 @@ export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResu
             </button>
           ) : null}
         </div>
-        {products === null ? <p className="text-sm text-white/60">Carregando a vitrine…</p> : products.length === 0 ? (
-          <div>
-            <p className="text-sm text-white/70">A vitrine está vazia. Guarde os produtos lá primeiro.</p>
-            <button type="button" onClick={onOpenShowcase} className={`${primary} mt-3`}>Abrir a Vitrine</button>
-          </div>
+        <input ref={fileInput} type="file" multiple accept={IMAGE_TYPES.join(",")} className="sr-only" aria-label="Fotos dos produtos" tabIndex={-1}
+          onChange={(event) => { void addPhotos([...(event.target.files ?? [])]); event.target.value = ""; }} />
+        {products === null ? <p className="text-sm text-white/60">Carregando a vitrine…</p> : products.length === 0 && !uploads.length ? (
+          <button type="button" onClick={() => fileInput.current?.click()} data-testid="looks-drop"
+            className="grid min-h-44 place-items-center rounded-[14px] border border-dashed border-white/25 bg-black/20 p-6 text-center">
+            <span className="grid justify-items-center gap-2">
+              <ImagePlus className="size-7 text-white/60" aria-hidden />
+              <span className="text-sm font-medium text-white">Escolher as fotos dos produtos</span>
+              <span className="text-xs text-white/55">ou solte aqui, ou cole com Ctrl+V. PNG, JPG ou WebP, uma foto por produto.</span>
+            </span>
+          </button>
         ) : (
           <>
             {tags.length > 0 ? (
@@ -193,7 +250,18 @@ export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResu
               </div>
             ) : null}
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-              {visible.map((product) => {
+              <button type="button" onClick={() => fileInput.current?.click()} data-testid="looks-add-photo"
+                className="grid aspect-[3/4] place-items-center rounded-[12px] border border-dashed border-white/25 bg-black/20 p-2 text-center text-xs text-white/70">
+                <span className="grid justify-items-center gap-1.5"><ImagePlus className="size-5" aria-hidden />Adicionar fotos</span>
+              </button>
+              {uploads.map((item) => (
+                <div key={item.key} className="relative overflow-hidden rounded-[12px] border border-white/10" data-testid="looks-uploading">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={item.url} alt="" className="aspect-[3/4] w-full bg-black/40 object-cover opacity-50" />
+                  <span className="flex items-center gap-1 px-2 py-1.5 text-[11px] text-white/70"><Loader2 className="size-3 animate-spin" aria-hidden />Guardando</span>
+                </div>
+              ))}
+              {shown.map((product) => {
                 const on = picked.includes(product.id);
                 return (
                   <button key={product.id} type="button" onClick={() => toggleProduct(product.id)} aria-pressed={on} aria-label={`${on ? "Tirar" : "Usar"} ${product.name}`} data-testid="looks-pick"
@@ -206,14 +274,53 @@ export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResu
                 );
               })}
             </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              {visible.length > shown.length ? <button type="button" onClick={() => setAll(true)} className="text-white/70 underline-offset-2 hover:underline">Mostrar todos ({visible.length})</button> : null}
+              <button type="button" onClick={onOpenShowcase} className="text-white/70 underline-offset-2 hover:underline">Dar nome e ID na Vitrine</button>
+            </div>
           </>
         )}
       </div>
 
-      <div className={`${card} grid gap-4 p-5`}>
+      <div className={`${card} grid gap-4 p-5`} data-testid="looks-step-persona">
         <div>
-          <h2 className="text-sm font-semibold text-white">3. Poses</h2>
-          <p className="mt-1 text-sm text-white/60">Cada pose é um vídeo de 8 segundos por produto. Até {MAX_FLOW_POSES} poses. Os textos estão em Prompts.</p>
+          <StepTitle n={2} done={Boolean(persona)}>Influencer</StepTitle>
+          <p className="mt-1 text-sm text-white/60">Quem veste os looks. Fica lembrada para a próxima vez. <Link href="/influencer" className="underline underline-offset-2">Criar a minha</Link></p>
+        </div>
+        <div role="radiogroup" aria-label="Influencer" className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8">
+          {personas.map((item) => {
+            const on = personaId === item.id;
+            return (
+              <button key={item.id} type="button" role="radio" aria-checked={on} onClick={() => choose(item.id)} className={`relative overflow-hidden rounded-[12px] border text-left ${on ? "border-white/60" : "border-white/10"}`}>
+                {item.photo
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={item.photo} alt="" loading="lazy" className={`aspect-square w-full bg-black/40 object-cover ${on ? "" : "opacity-70"}`} />
+                  : <span aria-hidden className="grid aspect-square w-full place-items-center bg-white/5 text-lg text-white/60">{item.name.slice(0, 1).toUpperCase()}</span>}
+                <span className="block truncate px-2 py-1.5 text-[11px] text-white/80">{item.name}</span>
+                {on ? <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-white text-black"><Check className="size-3" /></span> : null}
+              </button>
+            );
+          })}
+          <button type="button" role="radio" aria-checked={personaId === "outra"} onClick={() => choose("outra")} className={`overflow-hidden rounded-[12px] border text-left ${personaId === "outra" ? "border-white/60" : "border-white/10"}`}>
+            <span aria-hidden className="grid aspect-square w-full place-items-center bg-white/5 text-white/60"><Pencil className="size-5" /></span>
+            <span className="block truncate px-2 py-1.5 text-[11px] text-white/80">Outra</span>
+          </button>
+        </div>
+        {personaId === "outra" ? (
+          <div className="grid gap-3 sm:grid-cols-[200px_1fr]">
+            <div className="grid content-start gap-1"><label htmlFor="look-persona-name" className={label}>Nome</label><input id="look-persona-name" value={custom.name} onChange={(event) => describe({ ...custom, name: event.target.value })} maxLength={40} className={field} /></div>
+            <div className="grid gap-1">
+              <label htmlFor="look-persona-look" className={label}>Como ela é</label>
+              <textarea id="look-persona-look" value={custom.look} onChange={(event) => describe({ ...custom, look: event.target.value })} rows={2} maxLength={400} placeholder="Ex.: mulher brasileira, 27 anos, cabelo ruivo comprido, pele clara, olhos verdes" className={field} />
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className={`${card} grid gap-4 p-5`} data-testid="looks-step-poses">
+        <div>
+          <StepTitle n={3} done={chosenPoses.length > 0}>Poses</StepTitle>
+          <p className="mt-1 text-sm text-white/60">Cada pose marcada vira um vídeo de 8 segundos por produto. Até {MAX_FLOW_POSES}.</p>
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Poses">
           {LOOK_POSES.map((pose) => {
@@ -223,28 +330,21 @@ export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResu
         </div>
       </div>
 
-      <div className={`${card} grid gap-4 p-5`}>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,280px)_1fr] sm:items-end">
-          <div className="grid gap-1">
-            <label htmlFor="look-model" className={label}>Modelo do Flow</label>
-            <select id="look-model" value={chosen.id} onChange={(event) => { setModel(event.target.value); saveFlowCategory(event.target.value); }} disabled={busy} className={field}>
-              {visibleFlowChoices(account.plan).map((item) => <option key={item.id} value={item.id}>{item.name} ({item.credits} créditos por vídeo)</option>)}
-            </select>
-          </div>
-          <p className="text-sm text-white/70" data-testid="looks-summary">
-            {videos > 0
-              ? `${chosenProducts.length} ${chosenProducts.length === 1 ? "produto" : "produtos"} com ${chosenPoses.length} ${chosenPoses.length === 1 ? "pose" : "poses"}: ${videos} ${videos === 1 ? "vídeo" : "vídeos"}, cerca de ${videos * chosen.credits} créditos de vídeo no seu Flow.`
-              : "Escolha a influencer, os produtos e as poses para ver quantos vídeos saem."}
-          </p>
-        </div>
+      {/* No computador a barra de envio acompanha a rolagem: depois da foto, o botão já está à mão. A folga à direita é dos botões flutuantes do app. */}
+      <div className={`${card} grid gap-3 p-4 md:sticky md:bottom-4 md:z-10 md:pr-44`} data-testid="looks-send">
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" onClick={start} disabled={Boolean(missing) || busy} className={primary}><Play className="size-4" /> Enviar ao Flow</button>
           {auto && queue.some((item) => item.state === "fila") ? <button type="button" onClick={() => setAuto(false)} className={quiet}><Square className="size-3.5" /> Parar depois deste</button> : null}
           {!auto && !busy && queue.some((item) => item.state === "fila") ? <button type="button" onClick={() => { setAuto(true); void sendNext(queue); }} className={quiet}>Continuar a fila</button> : null}
-          {missing ? <p className="text-sm text-white/50">{missing}</p> : null}
+          <p className="min-w-0 flex-1 basis-56 text-sm text-white/70" data-testid="looks-summary">
+            {missing || `${chosenProducts.length} ${chosenProducts.length === 1 ? "produto" : "produtos"} com ${chosenPoses.length} ${chosenPoses.length === 1 ? "pose" : "poses"}: ${videos} ${videos === 1 ? "vídeo" : "vídeos"}, cerca de ${videos * chosen.credits} créditos de vídeo no seu Flow.`}
+          </p>
+          <select aria-label="Modelo do Flow" value={chosen.id} onChange={(event) => { setModel(event.target.value); saveFlowCategory(event.target.value); }} disabled={busy} className={`${field} sm:max-w-[250px]`}>
+            {visibleFlowChoices(account.plan).map((item) => <option key={item.id} value={item.id}>{item.name} ({item.credits} créditos por vídeo)</option>)}
+          </select>
         </div>
-        <p className="text-xs leading-relaxed text-white/50">Deixe esta aba aberta enquanto a fila roda. Ao postar, marque o vídeo como conteúdo gerado por IA: o TikTok e a Shopee exigem.</p>
       </div>
+      <p className="text-xs leading-relaxed text-white/50">Deixe esta aba aberta enquanto a fila roda. Ao postar, marque o vídeo como conteúdo gerado por IA: o TikTok e a Shopee exigem.</p>
 
       {queue.length > 0 ? (
         <div className={`${card} p-5`} data-testid="looks-queue">
@@ -261,6 +361,8 @@ export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResu
                   </p>
                   {item.note ? <p className="mt-0.5 text-xs leading-relaxed text-white/60">{item.note}</p> : null}
                 </div>
+                {item.state === "pronto" ? <button type="button" onClick={onOpenGallery} className={`${quiet} shrink-0`}>Ver na Galeria</button> : null}
+                {item.state === "erro" && item.note === NO_EXTENSION ? <Link href="/conectar-flow" className={`${quiet} shrink-0`}>Conectar ao Flow</Link> : null}
               </li>
             ))}
           </ul>
@@ -269,5 +371,14 @@ export function LookFlow({ products, poses, onTogglePose, onOpenShowcase, onResu
 
       {queue.some((item) => item.state === "gerando" || item.state === "pronto") ? <FlowRunPanel onRetake={retake} /> : null}
     </section>
+  );
+}
+
+function StepTitle({ n, done, children }: { n: number; done: boolean; children: React.ReactNode }) {
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+      <span aria-hidden className={`grid size-6 shrink-0 place-items-center rounded-full text-xs tabular-nums ${done ? "bg-[#4CC38A]/15 text-[#4CC38A]" : "bg-white/10 text-white/70"}`}>{done ? <Check className="size-3.5" /> : n}</span>
+      {n}. {children}
+    </h2>
   );
 }

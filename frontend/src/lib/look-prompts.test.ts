@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LOOK_POSES, buildLookPackage, lookFile, lookFilePrefix, lookImagePrompt, lookPersonas, lookVideoPrompt } from "./look-prompts";
+import { LOOK_POSES, buildLookPackage, lookFile, lookFilePrefix, lookImagePrompt, lookPersonas, lookVideoPrompt, productNameFromFile } from "./look-prompts";
 
 const persona = { id: "p-camila", name: "Camila", look: "Brazilian woman, 24, long dark wavy hair.", setting: "bedroom with a mirror.", group: "Prontas" as const };
 const product = { id: "prod-1", name: "Conjunto rosa", look: "pink two-piece set with a halter top." };
@@ -75,5 +75,22 @@ describe("influencers do look", () => {
     expect(list[0]).toEqual({ id: "mine-m1", name: "Naty", look: "Brazilian woman, 27, red hair", setting: "closet", group: "Meus modelos" });
     expect(list.some((item) => item.id === "mine-m2")).toBe(false);
     expect(list.filter((item) => item.group === "Prontas").length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("nome do produto a partir do arquivo", () => {
+  it("aproveita o nome quando ele diz alguma coisa e descarta nome de câmera, print ou foto colada", () => {
+    expect(productNameFromFile("conjunto-rosa_alcinha.jpg")).toBe("conjunto rosa alcinha");
+    expect(productNameFromFile("Vestido Vermelho.PNG")).toBe("Vestido Vermelho");
+    for (const name of ["IMG_2031.jpg", "image.png", "WhatsApp Image 2026-12-21 at 09.18.01.jpeg", "Screenshot 2026-12-21.png", "20261221_091801.jpg", "foto (3).webp", "a1.png", "saia 1729384756012.jpg"]) {
+      expect(productNameFromFile(name)).toBe("");
+    }
+    expect(productNameFromFile("x".repeat(200) + ".jpg")).toHaveLength(80);
+  });
+
+  it("as influencers trazem a foto para o cartão de escolha", () => {
+    const list = lookPersonas([{ id: "m1", name: "Naty", persona: { name: "Naty", age: "27", look: "red hair", setting: "" }, faces: ["data:image/jpeg;base64,AAAA"], voice: "" }]);
+    expect(list[0]).toMatchObject({ id: "mine-m1", group: "Meus modelos", photo: "data:image/jpeg;base64,AAAA" });
+    expect(list.find((item) => item.id === "p-camila")?.photo).toBe("/influencers/presets/p-camila.jpg");
   });
 });

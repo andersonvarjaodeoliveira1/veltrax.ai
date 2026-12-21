@@ -52,16 +52,27 @@ export const LOOK_POSES: LookPose[] = [
 /** Prompt base para criar o rosto de uma influencer nova (tela Prompts). O caminho completo continua sendo o Avatar influencer. */
 export const INFLUENCER_BASE_PROMPT = "Photorealistic vertical 9:16 portrait of a fictional adult Brazilian content creator, 25 to 35 years old, natural skin texture with visible pores, friendly relaxed smile, looking at the camera, plain light wall behind, soft daylight from a window, smartphone photo look. Not a real person, not a celebrity. No text, no logos, no watermark.";
 
-export type LookPersona = { id: string; name: string; look: string; setting: string; group: "Meus modelos" | "Prontas" | "Outra" };
+export type LookPersona = { id: string; name: string; look: string; setting: string; group: "Meus modelos" | "Prontas" | "Outra"; photo?: string };
 export type LookProductInfo = { id: string; name: string; look: string };
 export type FlowChoice = { name: string; needle: string };
 
 /** Influencers que podem vestir o look: as que a pessoa guardou em "Meus modelos" e as prontas do Avatar influencer. */
 export function lookPersonas(mine: MyModel[]): LookPersona[] {
   return [
-    ...mine.filter((model) => model.persona?.look).map((model) => ({ id: `mine-${model.id}`, name: model.name || model.persona.name || "Meu modelo", look: model.persona.look, setting: model.persona.setting || "", group: "Meus modelos" as const })),
-    ...PRESET_MODELS.map((preset) => ({ id: preset.id, name: preset.name, look: preset.model.persona.look, setting: preset.model.persona.setting || "", group: "Prontas" as const })),
+    ...mine.filter((model) => model.persona?.look).map((model) => ({ id: `mine-${model.id}`, name: model.name || model.persona.name || "Meu modelo", look: model.persona.look, setting: model.persona.setting || "", group: "Meus modelos" as const, photo: model.faces?.[0] || undefined })),
+    ...PRESET_MODELS.map((preset) => ({ id: preset.id, name: preset.name, look: preset.model.persona.look, setting: preset.model.persona.setting || "", group: "Prontas" as const, photo: preset.photo })),
   ];
+}
+
+/**
+ * O nome do produto a partir do arquivo, quando ele diz alguma coisa ("conjunto-rosa.jpg"). Nome de câmera, de print ou
+ * de foto colada ("IMG_2031", "image") volta vazio, e o servidor chama de "Produto 1, 2, 3".
+ */
+export function productNameFromFile(fileName: string): string {
+  const base = fileName.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  const letters = base.replace(/[^a-zA-ZÀ-ÿ]/g, "");
+  if (letters.length < 4 || /\d{5,}/.test(base) || /^(img|image|imagem|dsc|pxl|foto|photo|screenshot|captura|whatsapp|download|untitled|sem t[ií]tulo|produto)\b/i.test(base)) return "";
+  return base.slice(0, 80);
 }
 
 const DEFAULT_SETTING = "bright bedroom with a full-length mirror and neutral walls";

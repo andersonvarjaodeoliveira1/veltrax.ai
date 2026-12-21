@@ -329,13 +329,24 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
   (`getting-started.tsx`); em teste, só no menu do administrador, em Administração. `looksAccess()` lembra a resposta
   por 30 min na aba (`sessionStorage`), então um membro com a aba aberta pode levar até 30 min para ver o item.
   A vitrine é de cada conta: até 400 produtos para o administrador e 100 para o membro (`MEMBER_MAX_PRODUCTS`).
+- **Caminho curto** (pedido do dono em 21/12: "o mais fácil possível"): na página do Fluxo a pessoa solta, cola
+  (Ctrl+V) ou escolhe as fotos dos produtos, sem passar pela Vitrine e sem preencher nada. Cada foto entra na vitrine
+  já marcada (`addPhotos` em `look-flow.tsx`); o nome vem do arquivo quando ele diz algo (`productNameFromFile`) e,
+  se não, o servidor chama de "Produto 1, 2, 3" (o nome é opcional em `POST /looks/products`). A descrição da roupa é
+  lida pela IA em segundo plano e gravada depois (falha da leitura não aparece: a foto vai como referência do mesmo
+  jeito; o envio espera até 8 s por ela). A influencer (cartões com foto) e as poses já vêm escolhidas e ficam
+  lembradas no navegador (`localStorage` `cg-looks-influencer` e `cg-looks-poses`); vitrine com um produto só já vem
+  com ele marcado. No computador a barra "Enviar ao Flow" acompanha a rolagem. Na fila, "Ver na Galeria" quando
+  termina e "Conectar ao Flow" quando falta a extensão.
 - **Vitrine** (`showcase.tsx`, tabela `look_products`): foto (PNG, JPG ou WebP, regravada como JPEG de até 1280 px em
-  `{TEMP_DIR}/looks/{conta}/`), nome, ID do produto na loja, link, influencer que divulga e a descrição da roupa em
-  inglês ("Ler a foto com IA" usa `POST /multiplier/clone/product-look`).
+  `{TEMP_DIR}/looks/{conta}/`), nome (opcional), ID do produto na loja, link, influencer que divulga e a descrição da
+  roupa em inglês (lida sozinha ao escolher a foto; "Ler a foto com IA" lê de novo, com
+  `POST /multiplier/clone/product-look`). "Gerar look" no cartão abre o Fluxo com o produto marcado (`pickForFlow`).
 - **Prompts** (`prompt-gallery.tsx`, `lib/look-prompts.ts`): 8 poses de prova de roupa (`LOOK_POSES`), cada uma com o
   prompt da foto de partida e o do vídeo de 8 s, com "Copiar" e "Usar no fluxo".
-- **Fluxo** (`look-flow.tsx`): influencer (Meus modelos e as prontas do Avatar influencer, ou descrita à mão), produtos
-  da vitrine e até 6 poses. Cada produto vira um pacote no formato que a extensão já entende (`buildLookPackage`), com a
+- **Fluxo** (`look-flow.tsx`): três passos numerados (foto do produto, influencer, poses, até 6) e a barra de envio.
+  A influencer pode ser de Meus modelos, uma das prontas do Avatar influencer ou "Outra", descrita à mão (pode ser em
+  português). Cada produto vira um pacote no formato que a extensão já entende (`buildLookPackage`), com a
   foto do produto como referência (`attachProduct` e `productImage`, que a extensão 1.24.2 já aceita) e uma cena por
   pose. `POST /looks/runs` registra o envio e devolve o nome do pacote (`Look <8 letras> <produto> com <influencer>`),
   que é como os resultados voltam ligados ao produto. A extensão só guarda um pacote por vez: a fila manda o próximo
