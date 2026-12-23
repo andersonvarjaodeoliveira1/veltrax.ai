@@ -1,0 +1,173 @@
+"""Contas do Flow e do Google: várias por membro e troca quando os créditos zeram."""
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from src.services.flow_accounts_service import FlowAccountsService
+
+
+class _Rows:
+    def __init__(self, rows, keys):
+        self._rows = rows
+        self._keys = keys
+
+    def all(self):
+        return [dict(zip(self._keys, row)) for row in self._rows]
+
+    def first(self):
+        rows = self.all()
+        return rows[0] if rows else None
+
+
+class _Result:
+    def __init__(self, result):
+        self._rows = _Rows(result.fetchall() if result.returns_rows else [], list(result.keys()) if result.returns_rows else [])
+
+    def mappings(self):
+        return self._rows
+
+    def first(self):
+        rows = self._rows.all()
+        return rows[0] if rows else None
+
+
+class _SqlSession:
+    def __init__(self, connection):
+        self.connection = connection
+
+    async def execute(self, statement, parameters=None):
+        return _Result(self.connection.execute(statement, parameters or {}))
+
+    async def commit(self):
+        self.connection.commit()
+
+
+@pytest.fixture
+def db():
+    engine = create_engine("sqlite://")
+    connection = engine.connect()
+    connection.execute(
+        text(
+            """
+            CREATE TABLE flow_accounts (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                label TEXT NOT NULL DEFAULT '',
+                email TEXT NOT NULL DEFAULT '',
+                plan TEXT,
+                credits INTEGER,
+                active BOOLEAN NOT NULL DEFAULT 0,
+                created_at TEXT,
+                checked_at TEXT
+            )
+            """
+        )
+    )
+    yield _SqlSession(connection)
+    connection.close()
+
+
+@pytest.mark.asyncio
+async def test_first_account_becomes_active_and_second_does_not(db):
+    service = FlowAccountsService(db)
+    first = await service.add_account("u1", "Conta do trabalho", "Trabalho@Exemplo.com")
+    second = await service.add_account("u1", "", "")
+    assert first["active"] is True and first["email"] == "trabalho@exemplo.com"
+    assert second["active"] is False and second["label"] == "Conta do Flow"
+
+    summary = await service.list_accounts("u1")
+    assert summary["active_id"] == first["id"]
+    assert [row["label"] for row in summary["accounts"]] == ["Conta do trabalho", "Conta do Flow"]
+    assert summary["needs_switch"] is False
+
+
+@pytest.mark.asyncio
+async def test_bad_email_is_refused(db):
+    with pytest.raises(ValueError):
+        await FlowAccountsService(db).add_account("u1", "x", "sem-arroba")
+
+
+@pytest.mark.asyncio
+async def test_status_creates_first_account_for_existing_member(db):
+    status = await FlowAccountsService(db).report_status("u2", connected=True, plan="Pro", credits=120)
+    assert status["switched"] is False
+    summary = await FlowAccountsService(db).list_accounts("u2")
+    assert len(summary["accounts"]) == 1
+    account = summary["accounts"][0]
+    assert account["active"] is True
+    assert account["plan"] == "Pro" and account["credits"] == 120
+    assert account["checked_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_zero_credits_switches_to_next_account_with_credits(db):
+    service = FlowAccountsService(db)
+    a = await service.add_account("u1", "A", "")
+    b = await service.add_account("u1", "B", "")
+    c = await service.add_account("u1", "C", "")
+    # B tem crédito lido e C ainda não foi lida: B passa na frente.
+    await service.report_status("u1", connected=True, credits=500, account_id=b["id"])
+    await service.set_active("u1", a["id"])
+    await service.report_status("u1", connected=True, plan="Plus", credits=40)
+
+    status = await service.report_status("u1", connected=True, credits=0)
+    assert status == {"ok": True, "active_id": b["id"], "switched": True}
+    summary = await service.list_accounts("u1")
+    active = next(row for row in summary["accounts"] if row["active"])
+    assert active["id"] == b["id"] and active["credits"] == 500
+    assert summary["needs_switch"] is False
+    assert c["id"] != summary["active_id"]
+
+
+@pytest.mark.asyncio
+async def test_no_other_account_keeps_active_and_flags_switch(db):
+    service = FlowAccountsService(db)
+    a = await service.add_account("u1", "A", "")
+    await service.report_status("u1", connected=True, credits=0)
+    summary = await service.list_accounts("u1")
+    assert summary["active_id"] == a["id"]
+    assert summary["needs_switch"] is False
+
+
+@pytest.mark.asyncio
+async def test_all_exhausted_keeps_current(db):
+    service = FlowAccountsService(db)
+    a = await service.add_account("u1", "A", "")
+    b = await service.add_account("u1", "B", "")
+    await service.report_status("u1", connected=True, credits=0, account_id=b["id"])
+    await service.report_status("u1", connected=True, credits=0, account_id=a["id"])
+    # a zerou; b também está zerada -> ninguém para quem passar.
+    status = await service.report_status("u1", connected=True, credits=0)
+    assert status["active_id"] == a["id"] and status["switched"] is False
+    assert (await service.list_accounts("u1"))["needs_switch"] is True
+
+
+@pytest.mark.asyncio
+async def test_activate_and_remove_accounts(db):
+    service = FlowAccountsService(db)
+    a = await service.add_account("u1", "A", "")
+    b = await service.add_account("u1", "B", "")
+    assert await service.set_active("u1", b["id"]) is True
+    assert (await service.list_accounts("u1"))["active_id"] == b["id"]
+    assert await service.set_active("u1", "nao-existe") is False
+
+    # Remover a ativa promove a outra.
+    assert await service.remove_account("u1", b["id"]) is True
+    summary = await service.list_accounts("u1")
+    assert summary["active_id"] == a["id"]
+    assert [row["id"] for row in summary["accounts"]] == [a["id"]]
+    assert await service.remove_account("u1", b["id"]) is False
+
+
+@pytest.mark.asyncio
+async def test_status_for_specific_account_does_not_touch_active(db):
+    service = FlowAccountsService(db)
+    a = await service.add_account("u1", "A", "")
+    b = await service.add_account("u1", "B", "")
+    status = await service.report_status("u1", connected=True, credits=77, account_id=b["id"])
+    # Ao escolher B, B vira a ativa e recebe a leitura.
+    assert status["active_id"] == b["id"]
+    summary = await service.list_accounts("u1")
+    by_id = {row["id"]: row for row in summary["accounts"]}
+    assert by_id[b["id"]]["credits"] == 77
+    assert by_id[a["id"]]["credits"] is None

@@ -8,6 +8,7 @@ from ...auth_headers import get_authenticated_user_id
 from ...config import get_config
 from ...database import get_db
 from ...integrations import DEFAULT_OLLAMA_URL, PROVIDERS, check_key, delete_integration, list_integrations, ollama_probe, pack_ollama, pick_ollama_model, save_integration
+from ...services.flow_accounts_service import FlowAccountsService
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
 
@@ -100,6 +101,8 @@ class FlowStatus(BaseModel):
     connected: bool
     plan: str | None = Field(default=None, max_length=40)
     credits: int | None = Field(default=None, ge=0, le=10_000_000)
+    # Conta do Flow a que este aviso se refere; sem ele, vale a conta ativa.
+    account_id: str | None = Field(default=None, max_length=36)
 
 
 @flow_router.post("/status")
@@ -124,5 +127,61 @@ async def save_flow_status(body: FlowStatus, request: Request, db: AsyncSession 
         ),
         {"u": user_id, "c": body.connected, "p": body.plan, "k": body.credits},
     )
+    # A mesma leitura alimenta a conta do Flow certeira e, se os créditos zerarem, passa a vez.
+    status = await FlowAccountsService(db).report_status(
+        user_id,
+        connected=body.connected,
+        plan=body.plan,
+        credits=body.credits,
+        account_id=body.account_id,
+    )
     await db.commit()
-    return {"ok": True}
+    return status
+
+
+class FlowAccountRequest(BaseModel):
+    label: str = Field(default="", max_length=80)
+    email: str = Field(default="", max_length=255)
+
+
+class FlowAccountPatch(BaseModel):
+    active: bool = True
+
+
+@flow_router.get("/accounts")
+async def list_flow_accounts(request: Request, db: AsyncSession = Depends(get_db)):
+    """Contas do Flow do membro: qual está ativa e quantos créditos cada uma tinha na última leitura."""
+    return await FlowAccountsService(db).list_accounts(_uid(request))
+
+
+@flow_router.post("/accounts")
+async def add_flow_account(
+    body: FlowAccountRequest, request: Request, db: AsyncSession = Depends(get_db)
+):
+    try:
+        return await FlowAccountsService(db).add_account(_uid(request), body.label, body.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@flow_router.patch("/accounts/{account_id}")
+async def activate_flow_account(
+    account_id: str,
+    body: FlowAccountPatch,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    if not body.active:
+        raise HTTPException(status_code=400, detail="Use active=true para escolher a conta")
+    if not await FlowAccountsService(db).set_active(_uid(request), account_id):
+        raise HTTPException(status_code=404, detail="Conta não encontrada")
+    return await FlowAccountsService(db).list_accounts(_uid(request))
+
+
+@flow_router.delete("/accounts/{account_id}")
+async def remove_flow_account(
+    account_id: str, request: Request, db: AsyncSession = Depends(get_db)
+):
+    if not await FlowAccountsService(db).remove_account(_uid(request), account_id):
+        raise HTTPException(status_code=404, detail="Conta não encontrada")
+    return await FlowAccountsService(db).list_accounts(_uid(request))
