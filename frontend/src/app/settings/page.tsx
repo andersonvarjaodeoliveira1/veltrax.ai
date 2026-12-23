@@ -20,9 +20,10 @@ import { CreatorCodeField } from "@/components/billing/creator-code-field";
 import { toast } from "sonner";
 import { track } from "@/lib/datafast";
 import Link from "next/link";
-import { AlertCircle, Bot, Check, ChevronRight, CreditCard, Loader2, Mail, Type } from "lucide-react";
+import { AlertCircle, Bot, Check, ChevronRight, CreditCard, Loader2, Mail, Type, Webhook } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FontSelectOption, type FontOption } from "@/components/font-select-option";
+import { WebhookSettings } from "@/components/app/webhook-settings";
 
 interface UserPreferences {
   fontFamily: string;
@@ -374,6 +375,10 @@ export default function SettingsPage() {
             </Label>
             <Switch id="completion-emails" checked={completionEmails} onCheckedChange={setCompletionEmails} disabled={isLoading} />
           </div>
+        </Section>
+
+        <Section icon={<Webhook className="size-4" />} title="Webhook" description="Let your own system know when the clips are ready.">
+          <WebhookSettings />
         </Section>
 
         {billingSummary?.monetization_enabled && (
