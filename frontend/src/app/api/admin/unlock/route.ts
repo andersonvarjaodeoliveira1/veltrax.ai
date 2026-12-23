@@ -4,6 +4,7 @@ import { verifyPassword } from "better-auth/crypto";
 import prisma from "@/lib/prisma";
 import { ADMIN_COOKIE, ADMIN_UNLOCK_SECONDS, isAdminUnlocked, signUnlock } from "@/server/admin-lock";
 import { requireAnnouncementAdmin } from "@/server/announcements";
+import { recordAccountIp } from "@/server/member-access";
 import { getServerSession } from "@/server/session";
 
 const attempts = new Map<string, number[]>();
@@ -42,6 +43,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Wrong password" }, { status: 401 });
   }
   attempts.delete(userId);
+  // Endereço de onde o administrador trabalha: fica ligado à conta para a isca dos robôs nunca bloquear esta casa.
+  await recordAccountIp(userId, request.headers.get("x-forwarded-for"));
   const response = NextResponse.json({ unlocked: true });
   response.cookies.set(ADMIN_COOKIE, signUnlock(userId), {
     httpOnly: true,
