@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS monthly_reports (
 );
 
 -- Programa de indicação ("indique e ganhe X cortes").
--- referral_code é o código público de quem indica; bonus_tasks são cortes extras já ganhos.
+-- referral_code é o código público de quem indica, e bonus_tasks são cortes extras já ganhos.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(20);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS bonus_tasks INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_referral_code ON users (lower(referral_code));
