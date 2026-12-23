@@ -192,6 +192,8 @@ class VideoService:
         transcript: str,
         clip_signals: Optional[str] = None,
         clip_focus: Optional[str] = None,
+        clip_count: Optional[int] = None,
+        clip_length: Optional[str] = None,
     ) -> Any:
         """
         Analyze transcript with AI to find relevant segments.
@@ -202,6 +204,8 @@ class VideoService:
             transcript,
             clip_signals=clip_signals,
             clip_focus=clip_focus,
+            clip_count=clip_count,
+            clip_length=clip_length,
         )
         logger.info(
             f"AI analysis complete: {len(relevant_parts.most_relevant_segments)} segments found"
@@ -408,6 +412,8 @@ class VideoService:
         cached_transcript: Optional[str] = None,
         cached_analysis_json: Optional[str] = None,
         clip_focus: Optional[str] = None,
+        clip_count: Optional[int] = None,
+        clip_length: Optional[str] = None,
         progress_callback: Optional[Callable[[int, str, str], Awaitable[None]]] = None,
         should_cancel: Optional[Callable[[], Awaitable[bool]]] = None,
     ) -> Dict[str, Any]:
@@ -551,6 +557,8 @@ class VideoService:
                     transcript,
                     clip_signals=clip_signals,
                     clip_focus=clip_focus,
+                    clip_count=clip_count,
+                    clip_length=clip_length,
                 )
 
             # Step 4: Create clips
@@ -609,8 +617,9 @@ class VideoService:
                 )
                 segments_json.append(segment_payload)
 
-            clip_limit = runtime_config.max_clips
-            if processing_mode == "fast":
+            # Quantidade pedida pelo membro vale mais que o teto automático (e o do modo rápido).
+            clip_limit = clip_count or runtime_config.max_clips
+            if processing_mode == "fast" and not clip_count:
                 clip_limit = min(clip_limit, runtime_config.fast_mode_max_clips)
             segments_json = segments_json[: max(1, clip_limit)]
 

@@ -38,7 +38,7 @@ from ...clip_cleanup import (
     updated_cleanup_settings,
 )
 from ...video_utils import VALID_OUTPUT_FORMATS
-from ...ai import normalize_clip_focus
+from ...ai import normalize_clip_count, normalize_clip_focus, normalize_clip_length
 from ...clip_translation import normalize_caption_language
 from ...admin_auth import require_admin_user
 import redis.asyncio as redis
@@ -208,6 +208,8 @@ def _merge_task_source_metadata(
     cleanup_settings: Dict[str, Any] | None = None,
     clip_focus: Any = _UNSET,
     caption_language: Any = _UNSET,
+    clip_count: Any = _UNSET,
+    clip_length: Any = _UNSET,
 ) -> Dict[str, Any]:
     merged = dict(existing or {})
 
@@ -238,6 +240,19 @@ def _merge_task_source_metadata(
             merged["caption_language"] = language
         else:
             merged.pop("caption_language", None)
+    # Duração e quantidade escolhidas pelo membro: ausente mantém o guardado; vazio limpa.
+    if clip_count is not _UNSET:
+        count = normalize_clip_count(clip_count)
+        if count:
+            merged["clip_count"] = count
+        else:
+            merged.pop("clip_count", None)
+    if clip_length is not _UNSET:
+        length = normalize_clip_length(clip_length)
+        if length and length != "padrao":
+            merged["clip_length"] = length
+        else:
+            merged.pop("clip_length", None)
 
     return merged
 
@@ -357,6 +372,8 @@ async def create_task(request: Request, db: AsyncSession = Depends(get_db)):
     # Título automático no início do vídeo: só sai quando o membro pede "sem título".
     add_hook_title = data.get("add_hook_title") is not False
     clip_focus = normalize_clip_focus(data.get("clip_focus"))
+    clip_count = normalize_clip_count(data.get("clip_count"))
+    clip_length = normalize_clip_length(data.get("clip_length"))
     caption_language = normalize_caption_language(data.get("caption_language"))
     cleanup_settings = new_task_cleanup_settings(data)
     if not raw_source or not raw_source.get("url"):
@@ -414,6 +431,8 @@ async def create_task(request: Request, db: AsyncSession = Depends(get_db)):
                         cleanup_settings=cleanup_settings,
                         clip_focus=clip_focus,
                         caption_language=caption_language,
+                        clip_count=clip_count,
+                        clip_length=clip_length,
                     ),
                     db=db,
                 )

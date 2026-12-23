@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   AlertCircle, ArrowRight, ArrowUp, Captions, CaptionsOff, Check, ChevronDown, Crop, Crosshair, FileVideo, Languages,
-  Loader2, Paintbrush, Paperclip, Type, Upload, Wand2, X, Youtube,
+  Loader2, Paintbrush, Paperclip, Scissors, Timer, Type, Upload, Wand2, X, Youtube,
 } from "lucide-react";
 import { CaptionSizeControl } from "@/components/caption-size-control";
 import { FONT_SEARCH_THRESHOLD, getYouTubeThumbnailUrl, uploadVideoFile } from "@/lib/video-upload";
@@ -47,6 +47,14 @@ interface CaptionTemplate {
 }
 
 type OutputFormat = "vertical" | "vertical_pan" | "vertical_split" | "original";
+
+// Quantidade e duração dos cortes: ideia das configurações do AutoClip (max_clips / max_duration_sec).
+const CLIP_COUNT_OPTIONS = [0, 3, 5, 8, 10, 15, 20];
+const CLIP_LENGTHS: { id: string; label: string }[] = [
+  { id: "", label: "Standard (25–50s)" },
+  { id: "curto", label: "Short (15–25s)" },
+  { id: "longo", label: "Long (40–60s)" },
+];
 
 const CAPTION_LANGUAGES: { id: string; label: string }[] = [
   { id: "", label: "Original" },
@@ -120,6 +128,9 @@ export default function HomeApp() {
   const [clipFocus, setClipFocus] = useState("");
   // Legenda traduzida: vazio = idioma original do vídeo.
   const [captionLanguage, setCaptionLanguage] = useState("");
+  // Quantidade (0 = automática) e duração (vazio = padrão) dos cortes.
+  const [clipCount, setClipCount] = useState(0);
+  const [clipLength, setClipLength] = useState("");
   const [cutLongPauses, setCutLongPauses] = useState(true);
   const [pauseThresholdMs, setPauseThresholdMs] = useState("700");
   const [removeFillerWords, setRemoveFillerWords] = useState(true);
@@ -284,6 +295,8 @@ export default function HomeApp() {
           add_hook_title: addHookTitle,
           clip_focus: clipFocus.trim(),
           caption_language: captionLanguage || "original",
+          clip_count: clipCount || null,
+          clip_length: clipLength,
           cut_long_pauses: cutLongPauses,
           pause_threshold_ms: normalizedPauseThreshold,
           remove_filler_words: removeFillerWords,
@@ -328,6 +341,8 @@ export default function HomeApp() {
         add_hook_title: addHookTitle,
         clip_focus: clipFocus.trim().length > 0,
         caption_language: captionLanguage || "original",
+        clip_count: clipCount,
+        clip_length: clipLength || "padrao",
         cut_long_pauses: cutLongPauses,
         pause_threshold_ms: normalizedPauseThreshold,
         remove_filler_words: removeFillerWords,
@@ -653,6 +668,73 @@ export default function HomeApp() {
                   </div>
                   <p className="px-2 pb-1 pt-2 text-xs text-muted-foreground">
                     The AI translates what is said and keeps each word in time with the voice.
+                  </p>
+                </PopoverContent>
+              </Popover>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Chip disabled={controlsDisabled} active={clipCount > 0}>
+                    <Scissors className="size-3.5" />{clipCount > 0 ? `Clips: ${clipCount}` : "Clips: auto"}
+                    <ChevronDown className="size-3 opacity-60" />
+                  </Chip>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-[min(92vw,280px)] rounded-2xl p-2">
+                  <p className="px-2 pb-1 pt-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">How many clips</p>
+                  <div role="radiogroup" aria-label="How many clips">
+                    {CLIP_COUNT_OPTIONS.map((count) => (
+                      <button
+                        key={count}
+                        type="button"
+                        role="radio"
+                        aria-checked={clipCount === count}
+                        onClick={() => setClipCount(count)}
+                        className={cn(
+                          "flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent",
+                          clipCount === count && "bg-accent font-medium",
+                        )}
+                      >
+                        {count === 0 ? "Automatic" : `${count} clips`}
+                        {clipCount === count && <Check className="size-3.5" />}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="px-2 pb-1 pt-2 text-xs text-muted-foreground">
+                    Automatic follows the video length (about one clip every 5 minutes). Your choice comes first.
+                  </p>
+                </PopoverContent>
+              </Popover>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Chip disabled={controlsDisabled} active={clipLength !== ""}>
+                    <Timer className="size-3.5" />
+                    {clipLength ? `Length: ${CLIP_LENGTHS.find((length) => length.id === clipLength)?.label}` : "Length: standard"}
+                    <ChevronDown className="size-3 opacity-60" />
+                  </Chip>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-[min(92vw,280px)] rounded-2xl p-2">
+                  <p className="px-2 pb-1 pt-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">Clip length</p>
+                  <div role="radiogroup" aria-label="Clip length">
+                    {CLIP_LENGTHS.map((length) => (
+                      <button
+                        key={length.id || "padrao"}
+                        type="button"
+                        role="radio"
+                        aria-checked={clipLength === length.id}
+                        onClick={() => setClipLength(length.id)}
+                        className={cn(
+                          "flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-accent",
+                          clipLength === length.id && "bg-accent font-medium",
+                        )}
+                      >
+                        {length.label}
+                        {clipLength === length.id && <Check className="size-3.5" />}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="px-2 pb-1 pt-2 text-xs text-muted-foreground">
+                    How long each clip should run. The AI still keeps full sentences and never cuts a sentence in half.
                   </p>
                 </PopoverContent>
               </Popover>

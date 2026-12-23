@@ -21,7 +21,7 @@ from ..clip_editor import (
 from ..video_utils import VALID_OUTPUT_FORMATS, parse_timestamp_to_seconds, create_optimized_clip
 from ..utils.async_helpers import run_in_thread
 from ..clip_cleanup import normalize_clip_cleanup_settings
-from ..ai import normalize_clip_focus
+from ..ai import normalize_clip_count, normalize_clip_focus, normalize_clip_length
 from ..clip_translation import normalize_caption_language, translate_caption_segments
 from ..clip_source_map import (
     load_clip_source_ranges,
@@ -602,6 +602,8 @@ class ClipEditingMixin:
             "add_hook_title": parsed.get("add_hook_title") is not False,
             # Recortar por comando e legenda traduzida: None quando o membro não pediu.
             "clip_focus": normalize_clip_focus(parsed.get("clip_focus")),
+            "clip_count": normalize_clip_count(parsed.get("clip_count")),
+            "clip_length": normalize_clip_length(parsed.get("clip_length")),
             "caption_language": normalize_caption_language(parsed.get("caption_language")),
             **normalize_clip_cleanup_settings(
                 parsed.get("cut_long_pauses"),

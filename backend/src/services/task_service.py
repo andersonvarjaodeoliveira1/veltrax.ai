@@ -38,7 +38,12 @@ from .task_completion_email_service import (
 from ..config import Config, get_config
 from ..youtube_utils import cleanup_downloaded_files, extract_video_id
 from ..clip_cleanup import normalize_clip_cleanup_settings
-from ..ai import TRANSCRIPT_ANALYSIS_CACHE_VERSION, normalize_clip_focus
+from ..ai import (
+    TRANSCRIPT_ANALYSIS_CACHE_VERSION,
+    normalize_clip_count,
+    normalize_clip_focus,
+    normalize_clip_length,
+)
 from ..clip_source_map import load_clip_caption_settings
 
 logger = logging.getLogger(__name__)
@@ -63,6 +68,8 @@ class TaskService(ClipEditingMixin):
         source_type: str,
         processing_mode: str,
         clip_focus: Optional[str] = None,
+        clip_count: Optional[int] = None,
+        clip_length: Optional[str] = None,
     ) -> str:
         payload = (
             f"{source_type}|{processing_mode}|"
@@ -72,6 +79,11 @@ class TaskService(ClipEditingMixin):
         if focus:
             # Recortar por comando escolhe outros trechos: a análise guardada é outra.
             payload = f"{payload}|focus:{focus}"
+        # Duração e quantidade também mudam a análise guardada.
+        if (count := normalize_clip_count(clip_count)) is not None:
+            payload = f"{payload}|count:{count}"
+        if (length := normalize_clip_length(clip_length)) and length != "padrao":
+            payload = f"{payload}|length:{length}"
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def _is_stale_queued_task(self, task: Dict[str, Any]) -> bool:
@@ -287,8 +299,10 @@ class TaskService(ClipEditingMixin):
             # escolhe os trechos com o mesmo pedido do membro.
             task_settings = await self._load_task_source_settings(task_id)
             clip_focus = normalize_clip_focus(task_settings.get("clip_focus"))
+            clip_count = normalize_clip_count(task_settings.get("clip_count"))
+            clip_length = normalize_clip_length(task_settings.get("clip_length"))
             cache_key = self._build_cache_key(
-                url, source_type, processing_mode, clip_focus
+                url, source_type, processing_mode, clip_focus, clip_count, clip_length
             )
 
             cache_entry = await self.cache_repo.get_cache(self.db, cache_key)
@@ -356,6 +370,8 @@ class TaskService(ClipEditingMixin):
                 cached_transcript=cached_transcript,
                 cached_analysis_json=cached_analysis_json,
                 clip_focus=clip_focus,
+                clip_count=clip_count,
+                clip_length=clip_length,
                 progress_callback=update_progress,
                 should_cancel=should_cancel,
             )

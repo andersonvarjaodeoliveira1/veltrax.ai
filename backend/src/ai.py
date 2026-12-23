@@ -61,6 +61,14 @@ HOOK_TITLE_MAX_WORDS = 10
 # trechos que atendem esse pedido. O texto é do membro, então entra limitado e
 # como tema (não como regra nova) para não quebrar a saída JSON.
 CLIP_FOCUS_MAX_CHARS = 300
+# Duração e quantidade escolhidas pelo membro (ideia das configurações do AutoClip, MIT:
+# `max_clips` de 1 a 20 e `max_duration_sec`). Sem escolha, vale o corte de sempre: até
+# um corte a cada 5 minutos e trechos de 25-50 s.
+CLIP_LENGTHS: Dict[str, tuple[int, int]] = {
+    "curto": (15, 25),
+    "padrao": (25, 50),
+    "longo": (40, 60),
+}
 # The transcript formatter does not wrap minutes into hours, so sources of 100+
 # minutes produce labels such as "100:05".
 TRANSCRIPT_SPAN_RE = re.compile(
@@ -89,6 +97,23 @@ def normalize_clip_focus(value: Any) -> Optional[str]:
     if not focus:
         return None
     return focus[:CLIP_FOCUS_MAX_CHARS].strip()
+
+
+def normalize_clip_length(value: Any) -> Optional[str]:
+    """Duração pedida pelo membro ("curto", "padrao", "longo"); None quando nada foi escolhido."""
+    key = str(value).strip().lower() if value is not None else ""
+    return key if key in CLIP_LENGTHS else None
+
+
+def normalize_clip_count(value: Any) -> Optional[int]:
+    """Quantidade de cortes pedida pelo membro, entre 1 e MAX_FINAL_CLIPS; None quando não pediu."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        count = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return min(count, MAX_FINAL_CLIPS) if count >= 1 else None
 
 
 def _parse_transcript_lines(transcript: str) -> List[Dict[str, Any]]:
@@ -1171,14 +1196,32 @@ def build_transcript_analysis_prompt(
     clip_signals: str | None = None,
     window: tuple[int, int] | None = None,
     clip_focus: str | None = None,
+    clip_count: int | None = None,
+    clip_length: str | None = None,
 ) -> str:
     """Build the grounded task prompt for transcript analysis.
 
     ``window`` marks the prompt as one (start, end) slice of a longer source.
     ``clip_focus`` is the member's own brief (recortar por comando) and only
     changes what gets picked, never the grounding or JSON rules.
+    ``clip_count`` and ``clip_length`` are the member's count and length choices.
     """
     segment_target = ANALYSIS_WINDOW_SEGMENT_TARGET if window else "2-5"
+    if clip_count and not window:
+        segment_target = str(clip_count)
+    count_note = ""
+    if clip_count and window:
+        count_note = (
+            f"\n- The member asked for about {clip_count} clips for the whole video; "
+            "this window is one of several, so pick this window's best."
+        )
+    length_note = ""
+    if length := normalize_clip_length(clip_length):
+        low, high = CLIP_LENGTHS[length]
+        length_note = (
+            f"\n- MEMBER'S LENGTH: aim for {low}-{high} second clips"
+            " (this beats the generic 25-50 second preference)."
+        )
     window_note = ""
     if window:
         window_note = (
@@ -1226,7 +1269,7 @@ Follow this workflow:
 4. For each chosen segment, use the earliest timestamp in the selected range as start_time and the latest timestamp in the selected range as end_time.{broll_instruction}
 
 Selection target:
-- Choose {segment_target} segments total.
+- Choose {segment_target} segments total.{count_note}{length_note}
 - Most selected clips should be 25-50 seconds.
 - Only choose a 15-24 second clip when it already contains a full setup and payoff.
 - If a strong moment is shorter than 25 seconds, first try expanding to nearby contiguous transcript lines that add useful context.
@@ -1807,6 +1850,8 @@ async def _analyze_transcript_windows(
     include_broll: bool,
     clip_signals: Optional[str],
     clip_focus: Optional[str] = None,
+    clip_count: Optional[int] = None,
+    clip_length: Optional[str] = None,
 ) -> List[TranscriptAnalysis]:
     """Analyse windows with bounded concurrency, tolerating some failures.
 
@@ -1824,6 +1869,8 @@ async def _analyze_transcript_windows(
                 ),
                 window=(window["start"], window["end"]),
                 clip_focus=clip_focus,
+                clip_count=clip_count,
+                clip_length=clip_length,
             )
             result = await _run_transcript_analysis(agent, prompt)
             return result.output
@@ -2033,14 +2080,25 @@ def _merge_key_topics(analyses: List[TranscriptAnalysis], limit: int = 12) -> Li
 
 
 async def get_most_relevant_parts_by_transcript(
-    transcript: str, include_broll: bool = False, clip_signals: str | None = None
+    transcript: str,
+    include_broll: bool = False,
+    clip_signals: str | None = None,
+    clip_focus: str | None = None,
+    clip_count: int | None = None,
+    clip_length: str | None = None,
 ) -> TranscriptAnalysis:
     """Get the most relevant parts of a transcript with virality scoring and optional B-roll detection.
 
     Short transcripts are analysed in one call. Long ones are split into
     overlapping windows analysed concurrently, then deduplicated and reranked
     in one comparative call so scores are comparable across windows.
+
+    ``clip_focus``, ``clip_count`` and ``clip_length`` are the member's own choices
+    (what to look for, how many clips, how long); all default to the automatic cut.
     """
+    clip_focus = normalize_clip_focus(clip_focus)
+    clip_count = normalize_clip_count(clip_count)
+    clip_length = normalize_clip_length(clip_length)
     logger.info(
         f"Starting AI analysis of transcript ({len(transcript)} chars), include_broll={include_broll}"
     )
@@ -2058,13 +2116,16 @@ async def get_most_relevant_parts_by_transcript(
                     transcript=transcript,
                     include_broll=include_broll,
                     clip_signals=clip_signals,
+                    clip_focus=clip_focus,
+                    clip_count=clip_count,
+                    clip_length=clip_length,
                 )
             )
             analyses = [result.output]
         else:
             logger.info("Analysing transcript in %d overlapping windows", len(windows))
             analyses = await _analyze_transcript_windows(
-                agent, windows, include_broll, clip_signals
+                agent, windows, include_broll, clip_signals, clip_focus, clip_count, clip_length
             )
 
         candidates: List[TranscriptSegment] = []
@@ -2082,14 +2143,15 @@ async def get_most_relevant_parts_by_transcript(
         # near-duplicates; then compare across windows in one rerank call.
         candidates = dedupe_overlapping_segments(candidates)
         if len(windows) > 1:
-            candidates = await rerank_candidates(candidates)
+            candidates = await rerank_candidates(candidates, clip_focus=clip_focus)
 
         source_seconds = max(
             (line["end_seconds"] for line in transcript_lines), default=0
         )
-        validated_segments = candidates[
-            : max_final_clips_for_duration(source_seconds, get_config().max_clips)
-        ]
+        budget = clip_count or max_final_clips_for_duration(
+            source_seconds, get_config().max_clips
+        )
+        validated_segments = candidates[:budget]
 
         broll_opportunities = None
         if include_broll:

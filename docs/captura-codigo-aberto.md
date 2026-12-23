@@ -12,6 +12,7 @@ sem copiar código de produto fechado).
 |---|---|---|---|
 | Legenda traduzida (texto traduzido no mesmo tempo da fala, título do gancho incluído) | [zhouxiaoka/autoclip](https://github.com/zhouxiaoka/autoclip) — cues numeradas + nova tentativa | MIT | `backend/src/clip_translation.py`, `backend/src/ai.py` (`translate_captions`) |
 | Recortar por comando (pedido do membro manda na escolha dos trechos) | feito aqui, comparando o comportamento do ClipAnything (OpusClip) | — | `clip_focus` em `ai.py`, `video_service.py`, `task_service.py`, `routes/tasks.py`, `home-app.tsx` |
+| Quantidade e duração dos cortes escolhidas pelo membro | [zhouxiaoka/autoclip](https://github.com/zhouxiaoka/autoclip) — `max_clips` (1–20) e `max_duration_sec` | MIT | `clip_count`/`clip_length` em `ai.py`, `video_service.py`, `task_service.py`, `routes/tasks.py`, `home-app.tsx` |
 
 ## Mapa dos repositórios encontrados (22/12/2026)
 
