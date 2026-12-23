@@ -307,6 +307,7 @@ def build_assemblyai_ass_subtitles(
     caption_words: Optional[List[Dict[str, Any]]] = None,
     position_y_override: Optional[float] = None,
     highlight_words: Optional[List[str]] = None,
+    caption_language: Optional[str] = None,
 ) -> bool:
     """Generate animated word-synced ASS subtitles from cached AssemblyAI words.
 
@@ -318,6 +319,20 @@ def build_assemblyai_ass_subtitles(
     captions are unavailable or disabled via ``include_captions``).
     """
     transcript_data = load_cached_transcript_data(video_path)
+    if transcript_data and caption_language:
+        # Legenda traduzida: as palavras traduzidas (mesmos tempos) substituem as originais,
+        # e o corte/costura do keep_ranges continua valendo para elas.
+        from ..clip_translation import load_translated_words
+
+        translated_words = load_translated_words(video_path, caption_language)
+        if translated_words:
+            transcript_data = {**transcript_data, "words": translated_words}
+        else:
+            logger.warning(
+                "No translated words cached for %s (%s); captions stay in the source language",
+                video_path,
+                caption_language,
+            )
 
     template = get_template(caption_template)
     effective_font_family = font_family or template["font_family"]

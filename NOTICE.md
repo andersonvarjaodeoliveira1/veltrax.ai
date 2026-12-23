@@ -14,3 +14,6 @@ correspondente (incluindo estas alterações) esteja disponível aos usuários.
 Mantenha o link "Código-fonte" no site apontando para o repositório público.
 
 "SupoClip" e seus logotipos pertencem aos titulares originais e não são usados aqui.
+
+Código de terceiros adaptado depois disso (licenças e trechos usados) está em `CREDITS.md`.
+Levantamento dos repositórios avaliados em `docs/captura-codigo-aberto.md`.

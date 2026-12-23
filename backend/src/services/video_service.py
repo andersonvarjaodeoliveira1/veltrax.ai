@@ -188,7 +188,11 @@ class VideoService:
         return transcript
 
     @staticmethod
-    async def analyze_transcript(transcript: str, clip_signals: Optional[str] = None) -> Any:
+    async def analyze_transcript(
+        transcript: str,
+        clip_signals: Optional[str] = None,
+        clip_focus: Optional[str] = None,
+    ) -> Any:
         """
         Analyze transcript with AI to find relevant segments.
         This is already async, no need to wrap.
@@ -197,6 +201,7 @@ class VideoService:
         relevant_parts = await get_most_relevant_parts_by_transcript(
             transcript,
             clip_signals=clip_signals,
+            clip_focus=clip_focus,
         )
         logger.info(
             f"AI analysis complete: {len(relevant_parts.most_relevant_segments)} segments found"
@@ -214,6 +219,7 @@ class VideoService:
         output_format: str = "vertical",
         add_subtitles: bool = True,
         cleanup_settings: Optional[Dict[str, Any]] = None,
+        caption_language: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Create standalone video clips from segments with optional subtitles.
@@ -237,6 +243,7 @@ class VideoService:
             output_format,
             add_subtitles,
             cleanup_settings,
+            caption_language,
         )
 
         logger.info(f"Successfully created {len(clips_info)} clips")
@@ -255,6 +262,7 @@ class VideoService:
         output_format: str = "vertical",
         add_subtitles: bool = True,
         cleanup_settings: Optional[Dict[str, Any]] = None,
+        caption_language: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """Render a single clip in the thread pool and return clip_info dict, or None on failure."""
         try:
@@ -322,6 +330,7 @@ class VideoService:
                 output_format,
                 keep_ranges,
                 burned_hook_title(segment),
+                caption_language=caption_language,
             )
 
             if not success:
@@ -398,6 +407,7 @@ class VideoService:
         max_video_duration: Optional[int] = None,
         cached_transcript: Optional[str] = None,
         cached_analysis_json: Optional[str] = None,
+        clip_focus: Optional[str] = None,
         progress_callback: Optional[Callable[[int, str, str], Awaitable[None]]] = None,
         should_cancel: Optional[Callable[[], Awaitable[bool]]] = None,
     ) -> Dict[str, Any]:
@@ -540,6 +550,7 @@ class VideoService:
                 relevant_parts = await VideoService.analyze_transcript(
                     transcript,
                     clip_signals=clip_signals,
+                    clip_focus=clip_focus,
                 )
 
             # Step 4: Create clips

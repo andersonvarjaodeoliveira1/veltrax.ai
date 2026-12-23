@@ -262,6 +262,7 @@ def create_optimized_clip(
     keep_ranges: Optional[List[Tuple[float, float]]] = None,
     hook_title: Optional[str] = None,
     extend_to_sentence: bool = True,
+    caption_language: Optional[str] = None,
 ) -> bool:
     """Create clip with optional subtitles. output_format: 'vertical' (9:16) or 'original' (keep source size)."""
     try:
@@ -362,6 +363,7 @@ def create_optimized_clip(
                 effective_keep_ranges,
                 hook_title=hook_title,
                 include_captions=add_subtitles,
+                caption_language=caption_language,
             ):
                 burn_ass_path = ass_path
                 fonts_dir = ass_fonts_dir(
@@ -410,6 +412,7 @@ def create_clips_from_segments(
     output_format: str = "vertical",
     add_subtitles: bool = True,
     cleanup_settings: Optional[Dict[str, Any]] = None,
+    caption_language: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Create optimized video clips from segments with template support."""
     logger.info(
@@ -490,6 +493,7 @@ def create_clips_from_segments(
                 output_format,
                 keep_ranges,
                 hook_title=burned_hook_title(segment),
+                caption_language=caption_language,
             )
 
             if success:
@@ -642,6 +646,7 @@ def create_clips_with_transitions(
     output_format: str = "vertical",
     add_subtitles: bool = True,
     cleanup_settings: Optional[Dict[str, Any]] = None,
+    caption_language: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Create standalone video clips without inter-clip transitions.
 
@@ -664,6 +669,7 @@ def create_clips_with_transitions(
         output_format,
         add_subtitles,
         cleanup_settings,
+        caption_language,
     )
 
 

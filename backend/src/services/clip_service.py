@@ -21,6 +21,8 @@ from ..clip_editor import (
 from ..video_utils import VALID_OUTPUT_FORMATS, parse_timestamp_to_seconds, create_optimized_clip
 from ..utils.async_helpers import run_in_thread
 from ..clip_cleanup import normalize_clip_cleanup_settings
+from ..ai import normalize_clip_focus
+from ..clip_translation import normalize_caption_language, translate_caption_segments
 from ..clip_source_map import (
     load_clip_source_ranges,
     save_clip_source_ranges,
@@ -182,6 +184,14 @@ class ClipEditingMixin:
                     }
                 )
 
+            caption_language = normalize_caption_language(metadata.get("caption_language"))
+            if caption_language:
+                from ..ai import translate_captions
+
+                await translate_caption_segments(
+                    video_path, segments, caption_language, call=translate_captions
+                )
+
             clips_info = await self.video_service.create_video_clips(
                 video_path,
                 segments,
@@ -192,6 +202,7 @@ class ClipEditingMixin:
                 output_format,
                 add_subtitles,
                 normalized_cleanup_settings,
+                caption_language,
             )
         finally:
             if source_type == "youtube":
@@ -589,6 +600,9 @@ class ClipEditingMixin:
             "add_subtitles": add_subtitles,
             # Só o "não" explícito tira o título do vídeo; tarefa antiga, sem o campo, continua com título.
             "add_hook_title": parsed.get("add_hook_title") is not False,
+            # Recortar por comando e legenda traduzida: None quando o membro não pediu.
+            "clip_focus": normalize_clip_focus(parsed.get("clip_focus")),
+            "caption_language": normalize_caption_language(parsed.get("caption_language")),
             **normalize_clip_cleanup_settings(
                 parsed.get("cut_long_pauses"),
                 parsed.get("pause_threshold_ms"),
