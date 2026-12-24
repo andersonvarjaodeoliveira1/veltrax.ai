@@ -27,7 +27,7 @@ describe("useFlowConnection avisa a troca de conta do Flow", () => {
     const fetchMock = vi.fn((url: string) => {
       if (url === "/api/flow/status") return Promise.resolve(json({ ok: true, active_id: "acc-b", switched: true }));
       if (url === "/api/flow/accounts") {
-        return Promise.resolve(json({ accounts: [{ id: "acc-b", label: "Conta do trabalho" }], active_id: "acc-b", needs_switch: false }));
+        return Promise.resolve(json({ accounts: [{ id: "acc-b", label: "Conta do trabalho", authuser: 1 }], active_id: "acc-b", needs_switch: false }));
       }
       return Promise.resolve(json({}));
     });
@@ -45,7 +45,14 @@ describe("useFlowConnection avisa a troca de conta do Flow", () => {
       expect.objectContaining({ method: "POST", body: expect.stringContaining('"credits":0') }),
     );
     expect(fetchMock).toHaveBeenCalledWith("/api/flow/accounts", { cache: "no-store" });
-    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('"Conta do trabalho"'), { duration: 15000 });
+    const [message, options] = (toast.info as unknown as { mock: { calls: [string, { action: { label: string; onClick: () => void } }][] } }).mock.calls[0];
+    expect(message).toContain('"Conta do trabalho"');
+    expect(options.action.label).toBe("Abrir o Flow na conta 1");
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    options.action.onClick();
+    expect(open).toHaveBeenCalledWith("https://labs.google/fx/pt/tools/flow?authuser=1", "_blank", "noopener");
+    expect(window.localStorage.getItem("cg-flow-authuser")).toBe("1");
     unmount();
   });
 

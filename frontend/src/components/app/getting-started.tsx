@@ -12,7 +12,7 @@ import { LOOKS_ACCESS_EVENT, looksAccess } from "@/lib/looks-api";
 import { ADMIN_WHATSAPP_URL } from "@/lib/token-balance";
 import { cn } from "@/lib/utils";
 
-const FLOW_URL = "https://labs.google/fx/pt/tools/flow";
+import { flowHomeUrl } from "@/lib/flow-url";
 const COLLAPSED_KEY = "gv-getting-started-collapsed";
 const AI_API_PROVIDERS = ["gemini", "openai", "anthropic", "openrouter", "huggingface", "ollama"];
 const API_NAME: Record<string, string> = { gemini: "Gemini", openai: "OpenAI", anthropic: "Claude", openrouter: "OpenRouter", huggingface: "Hugging Face", ollama: "Ollama" };
@@ -139,7 +139,7 @@ export function GettingStarted() {
         "O Flow é a ferramenta do Google que gera os vídeos. Os créditos e os limites de geração são da sua conta Google, não do ClipGringa.",
         "Deixe a aba do Flow aberta enquanto gera. Se fechar, a geração pausa e continua de onde parou quando você voltar.",
       ],
-      actions: [{ label: "Abrir o Flow", href: FLOW_URL, external: true, primary: extOk && !flowOk }],
+      actions: [{ label: "Abrir o Flow", href: flowHomeUrl(), external: true, primary: extOk && !flowOk }],
     },
     {
       id: "ai", title: "Conectar a IA que escreve os textos",

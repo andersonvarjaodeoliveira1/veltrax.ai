@@ -22,6 +22,18 @@ def _clean_label(value: Any) -> str:
     return " ".join(str(value or "").split())[:80]
 
 
+def _clean_authuser(value: Any) -> Optional[int]:
+    if value is None or value == "":
+        return None
+    try:
+        index = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("Conta Google inválida (use 0 para a primeira conta logada no navegador)")
+    if index < 0 or index > 9:
+        raise ValueError("Conta Google inválida (use de 0 a 9)")
+    return index
+
+
 def _clean_email(value: Any) -> Optional[str]:
     email = str(value or "").strip().lower()
     if not email:
@@ -39,7 +51,7 @@ class FlowAccountsService:
         result = await self.db.execute(
             text(
                 """
-                SELECT id, label, email, plan, credits, active, created_at, checked_at
+                SELECT id, label, email, plan, credits, active, authuser, created_at, checked_at
                 FROM flow_accounts
                 WHERE user_id = :u
                 ORDER BY active DESC, created_at
@@ -72,22 +84,58 @@ class FlowAccountsService:
             {"u": user_id, "id": account_id},
         )
 
-    async def add_account(self, user_id: str, label: Any = "", email: Any = "") -> dict[str, Any]:
+    async def add_account(
+        self, user_id: str, label: Any = "", email: Any = "", authuser: Any = None
+    ) -> dict[str, Any]:
         email_text = _clean_email(email)
+        authuser_index = _clean_authuser(authuser)
         label_text = _clean_label(label) or (email_text or DEFAULT_LABEL)
         account_id = secrets.token_hex(16)
         has_any = bool(await self._rows(user_id))
         await self.db.execute(
             text(
                 """
-                INSERT INTO flow_accounts (id, user_id, label, email, active, created_at)
-                VALUES (:id, :u, :label, :email, :active, :now)
+                INSERT INTO flow_accounts (id, user_id, label, email, authuser, active, created_at)
+                VALUES (:id, :u, :label, :email, :authuser, :active, :now)
                 """
             ),
-            {"id": account_id, "u": user_id, "label": label_text, "email": email_text or "", "active": not has_any, "now": datetime.now(timezone.utc)},
+            {
+                "id": account_id,
+                "u": user_id,
+                "label": label_text,
+                "email": email_text or "",
+                "authuser": authuser_index,
+                "active": not has_any,
+                "now": datetime.now(timezone.utc),
+            },
         )
         await self.db.commit()
-        return {"id": account_id, "label": label_text, "email": email_text or "", "active": not has_any}
+        return {
+            "id": account_id,
+            "label": label_text,
+            "email": email_text or "",
+            "authuser": authuser_index,
+            "active": not has_any,
+        }
+
+    async def set_authuser(self, user_id: str, account_id: str, authuser: Any) -> bool:
+        """Guarda qual conta Google do navegador (0 = primeira logada) corresponde a esta conta."""
+        index = _clean_authuser(authuser)
+        result = await self.db.execute(
+            text("UPDATE flow_accounts SET authuser = :a WHERE user_id = :u AND id = :id"),
+            {"a": index, "u": user_id, "id": account_id},
+        )
+        if getattr(result, "rowcount", 0) == 0:
+            exists = (
+                await self.db.execute(
+                    text("SELECT 1 FROM flow_accounts WHERE user_id = :u AND id = :id"),
+                    {"u": user_id, "id": account_id},
+                )
+            ).first()
+            if not exists:
+                return False
+        await self.db.commit()
+        return True
 
     async def set_active(self, user_id: str, account_id: str) -> bool:
         exists = (
