@@ -10,11 +10,34 @@ export type FlowState = "unknown" | "no-extension" | "logged-out" | "connected";
 const SEEN_KEY = "gv-flow-seen-connected";
 const SENT_EVERY_MS = 5 * 60 * 1000;
 
+type AccountsReply = { accounts?: { id: string; label: string }[]; active_id?: string | null; needs_switch?: boolean };
+type StatusReply = { active_id?: string | null; switched?: boolean };
+
+/** Quando o servidor troca a conta do Flow por falta de créditos, avisa qual é a vez agora. */
+async function announceRotation(reply: Response, remember: (id: string) => boolean) {
+  if (!reply.ok) return;
+  const status = (await reply.json().catch(() => null)) as StatusReply | null;
+  if (!status?.switched || !status.active_id) return;
+  if (!remember(status.active_id)) return;
+  let label = "outra conta";
+  try {
+    const accounts = await fetch("/api/flow/accounts", { cache: "no-store" });
+    if (accounts.ok) {
+      const body = (await accounts.json()) as AccountsReply;
+      label = body.accounts?.find((item) => item.id === status.active_id)?.label || label;
+    }
+  } catch {
+    // sem o rótulo da conta, o aviso usa "outra conta"
+  }
+  toast.info(`Os créditos da conta anterior acabaram. A vez agora é da conta "${label}" — troque a conta do Google no navegador para o Flow usar essa.`, { duration: 15000 });
+}
+
 /** Pergunta à extensão se a conta do Flow está conectada, avisa o membro quando muda e informa o servidor (Admin). */
 export function useFlowConnection(enabled: boolean, report = true) {
   const [state, setState] = useState<FlowState>("unknown");
   const [account, setAccount] = useState<FlowAccount>({ plan: null, credits: null, seenAt: null });
   const last = useRef<{ state: FlowState; sentAt: number }>({ state: "unknown", sentAt: 0 });
+  const announced = useRef<string>("");
 
   useEffect(() => {
     if (!enabled) return;
@@ -41,7 +64,15 @@ export function useFlowConnection(enabled: boolean, report = true) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ connected, plan: info.plan, credits: info.credits }),
-        }).catch(() => undefined);
+        })
+          .then((reply) =>
+            announceRotation(reply, (id) => {
+              if (announced.current === id) return false;
+              announced.current = id;
+              return true;
+            }),
+          )
+          .catch(() => undefined);
         last.current.sentAt = Date.now();
       }
       last.current.state = next;

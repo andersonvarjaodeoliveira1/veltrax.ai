@@ -2,6 +2,7 @@
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
 
 from src.services.flow_accounts_service import FlowAccountsService
 
@@ -44,7 +45,7 @@ class _SqlSession:
 
 @pytest.fixture
 def db():
-    engine = create_engine("sqlite://")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     connection = engine.connect()
     connection.execute(
         text(
@@ -171,3 +172,95 @@ async def test_status_for_specific_account_does_not_touch_active(db):
     by_id = {row["id"]: row for row in summary["accounts"]}
     assert by_id[b["id"]]["credits"] == 77
     assert by_id[a["id"]]["credits"] is None
+
+
+# ---------------------------------------------------------------------------
+# Teste pela rota de verdade (HTTP): /flow/status troca a conta e /flow/accounts reflete
+# ---------------------------------------------------------------------------
+
+from datetime import datetime, timezone
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from src.api.routes import integrations as integrations_routes
+from src.database import get_db
+
+
+@pytest.fixture
+def client(db, monkeypatch):
+    # O SQL da rota legada usa now() e ON CONFLICT, que o Postgres tem e o SQLite não.
+    db.connection.connection.driver_connection.create_function(
+        "now", 0, lambda: datetime.now(timezone.utc).isoformat(sep=" ")
+    )
+    db.connection.execute(
+        text(
+            """
+            CREATE TABLE flow_connection (
+                user_id TEXT PRIMARY KEY,
+                connected BOOLEAN NOT NULL DEFAULT 0,
+                plan TEXT,
+                credits INTEGER,
+                connected_since TEXT,
+                disconnected_at TEXT,
+                checked_at TEXT
+            )
+            """
+        )
+    )
+    app = FastAPI()
+    app.include_router(integrations_routes.flow_router)
+
+    async def _db():
+        yield db
+
+    app.dependency_overrides[get_db] = _db
+    monkeypatch.setattr(integrations_routes, "get_authenticated_user_id", lambda request, _cfg: request.headers["x-user"])
+    monkeypatch.setattr(integrations_routes, "get_config", lambda: None)
+    return TestClient(app)
+
+
+def test_http_status_switches_account_when_credits_hit_zero(client):
+    headers = {"x-user": "u-http"}
+    assert client.post("/flow/status", json={"connected": True, "plan": "Pro", "credits": 50}, headers=headers).json() == {
+        "ok": True,
+        "active_id": client.get("/flow/accounts", headers=headers).json()["active_id"],
+        "switched": False,
+    }
+    first = client.get("/flow/accounts", headers=headers).json()
+    assert len(first["accounts"]) == 1
+    assert first["accounts"][0]["plan"] == "Pro" and first["accounts"][0]["credits"] == 50
+
+    created = client.post("/flow/accounts", json={"label": "Conta B", "email": "b@gmail.com"}, headers=headers)
+    assert created.status_code == 200
+    second_id = created.json()["id"]
+    # A conta B ainda não foi lida; a ativa continua sendo a primeira.
+    assert client.get("/flow/accounts", headers=headers).json()["active_id"] == first["active_id"]
+
+    switched = client.post("/flow/status", json={"connected": True, "credits": 0}, headers=headers).json()
+    assert switched == {"ok": True, "active_id": second_id, "switched": True}
+    after = client.get("/flow/accounts", headers=headers).json()
+    assert after["active_id"] == second_id
+    assert after["needs_switch"] is False
+
+    # O próximo aviso já cai na conta B.
+    assert client.post("/flow/status", json={"connected": True, "plan": "Ultra", "credits": 900}, headers=headers).json() == {
+        "ok": True,
+        "active_id": second_id,
+        "switched": False,
+    }
+    listed = {row["id"]: row for row in client.get("/flow/accounts", headers=headers).json()["accounts"]}
+    assert listed[second_id]["plan"] == "Ultra" and listed[second_id]["credits"] == 900
+    assert listed[first["active_id"]]["credits"] == 0
+
+    # Voltar para a primeira e remover a ativa promove a outra.
+    assert client.patch(f"/flow/accounts/{first['active_id']}", json={"active": True}, headers=headers).status_code == 200
+    removed = client.delete(f"/flow/accounts/{first['active_id']}", headers=headers)
+    assert removed.status_code == 200 and removed.json()["active_id"] == second_id
+    assert client.delete(f"/flow/accounts/{first['active_id']}", headers=headers).status_code == 404
+
+
+def test_http_add_account_with_bad_email_is_400(client):
+    response = client.post("/flow/accounts", json={"label": "X", "email": "sem-arroba"}, headers={"x-user": "u-http2"})
+    assert response.status_code == 400
+    assert response.json()["detail"] == "E-mail inválido"
