@@ -378,11 +378,11 @@ export default function SettingsPage() {
           </div>
         </Section>
 
-        <Section icon={<Webhook className="size-4" />} title="Webhook" description="Let your own system know when the clips are ready.">
+        <Section id="webhook" icon={<Webhook className="size-4" />} title="Webhook" description="Let your own system know when the clips are ready.">
           <WebhookSettings />
         </Section>
 
-        <Section icon={<Users className="size-4" />} title="Flow accounts" description="Several Flow/Google accounts, switching as credits run out.">
+        <Section id="flow-accounts" icon={<Users className="size-4" />} title="Flow accounts" description="Several Flow/Google accounts, switching as credits run out.">
           <FlowAccountsSettings />
         </Section>
 
