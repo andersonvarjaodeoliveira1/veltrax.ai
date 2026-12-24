@@ -48,7 +48,8 @@ class BillingService:
                         billing_period_start,
                         billing_period_end,
                         trial_ends_at,
-                        subscription_cancel_at
+                        subscription_cancel_at,
+                        COALESCE(bonus_tasks, 0) AS bonus_tasks
                     FROM users
                     WHERE id = :user_id
                     """
@@ -71,6 +72,7 @@ class BillingService:
                 "billing_period_end": row.billing_period_end,
                 "trial_ends_at": row.trial_ends_at,
                 "cancel_at": row.subscription_cancel_at,
+                "bonus_tasks": int(getattr(row, "bonus_tasks", 0) or 0),
             }
         except Exception:
             now = datetime.now(timezone.utc)
@@ -175,7 +177,11 @@ class BillingService:
         usage_limit = int(
             getattr(self.config, PAID_PLAN_LIMIT_CONFIG[plan])
         )
+        # Cortes extras ganhos por indicação ("indique e ganhe X cortes") entram além do limite do plano.
+        bonus = max(int(row.get("bonus_tasks") or 0), 0)
         unlimited = usage_limit <= 0
+        if not unlimited:
+            usage_limit += bonus
         can_create = unlimited or usage_count < usage_limit
         remaining = None if unlimited else max(usage_limit - usage_count, 0)
         reason = None if can_create else "Plan usage limit reached"
@@ -195,6 +201,7 @@ class BillingService:
             "cancel_at": row.get("cancel_at"),
             "usage_count": usage_count,
             "usage_limit": None if unlimited else usage_limit,
+            "bonus_tasks": bonus,
             "remaining": remaining,
             "can_create_task": can_create,
             "upgrade_required": not can_create,

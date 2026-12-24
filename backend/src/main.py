@@ -287,6 +287,9 @@ def create_app(
 
     app.include_router(access_router)
     app.include_router(folders_router)
+    from .api.routes.growth import router as growth_router
+
+    app.include_router(growth_router)
     try:  # BETA, isolated: a failure here must never take the API down
         from .api.routes.multiplier import router as multiplier_router
 
