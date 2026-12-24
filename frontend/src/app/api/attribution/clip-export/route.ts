@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { fetchBackend } from "@/server/backend-api";
 import { getPrismaClient } from "@/server/prisma";
 import { getServerSession } from "@/server/session";
 import { isWithinSignupWindow, prismaSqlExecutor, recordFirstClipExport } from "@/server/user-acquisition";
@@ -20,6 +21,14 @@ export async function POST() {
     });
     if (!attribution) {
       return NextResponse.json({ first_export: false });
+    }
+
+    // Programa de indicação: no primeiro corte exportado, avisa a API para pagar
+    // os cortes extras de quem indicou. Falha aqui não pode atrapalhar a exportação.
+    try {
+      await fetchBackend("/referrals/complete", { method: "POST", userId: session.user.id });
+    } catch (referralError) {
+      console.error("Error completing referral:", referralError);
     }
 
     const createdAt = new Date(session.user.createdAt).getTime();

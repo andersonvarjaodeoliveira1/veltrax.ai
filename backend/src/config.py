@@ -145,6 +145,9 @@ class Config:
         self.free_plan_task_limit = int(os.getenv("FREE_PLAN_TASK_LIMIT", "10"))
         self.pro_plan_task_limit = int(os.getenv("PRO_PLAN_TASK_LIMIT", "50"))
         self.scale_plan_task_limit = int(os.getenv("SCALE_PLAN_TASK_LIMIT", "300"))
+        # Programa de indicação ("indique e ganhe X cortes"): cortes extras para quem indica e, se quiser, para o indicado.
+        self.referral_reward_tasks = int(os.getenv("REFERRAL_REWARD_TASKS", "3"))
+        self.referral_welcome_tasks = int(os.getenv("REFERRAL_WELCOME_TASKS", "0"))
         self.cors_origins = self._get_csv_env(
             "CORS_ORIGINS",
             [

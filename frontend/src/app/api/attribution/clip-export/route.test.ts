@@ -2,6 +2,7 @@ import { POST } from "./route";
 import { getPrismaClient } from "@/server/prisma";
 import { getServerSession } from "@/server/session";
 import { recordFirstClipExport } from "@/server/user-acquisition";
+import { fetchBackend } from "@/server/backend-api";
 
 vi.mock("@/server/session", () => ({
   getServerSession: vi.fn(),
@@ -9,6 +10,10 @@ vi.mock("@/server/session", () => ({
 
 vi.mock("@/server/prisma", () => ({
   getPrismaClient: vi.fn(),
+}));
+
+vi.mock("@/server/backend-api", () => ({
+  fetchBackend: vi.fn().mockResolvedValue(new Response("{}", { status: 200 })),
 }));
 
 vi.mock("@/server/user-acquisition", async (importOriginal) => ({
@@ -61,5 +66,30 @@ describe("POST /api/attribution/clip-export", () => {
       attribution: { utm_source: "reddit", utm_campaign: "launch" },
       hours_since_signup: 3,
     });
+    expect(vi.mocked(fetchBackend)).toHaveBeenCalledWith("/referrals/complete", {
+      method: "POST",
+      userId: "user-1",
+    });
+  });
+
+  it("does not touch the referral reward on repeat exports", async () => {
+    vi.mocked(getServerSession).mockResolvedValue({ user: { id: "user-1", createdAt: new Date() } } as never);
+    vi.mocked(recordFirstClipExport).mockResolvedValue(null);
+
+    await POST();
+
+    expect(vi.mocked(fetchBackend)).not.toHaveBeenCalled();
+  });
+
+  it("still reports the first export when the referral call fails", async () => {
+    vi.mocked(getServerSession).mockResolvedValue({
+      user: { id: "user-1", createdAt: new Date(Date.now() - 3 * 36e5) },
+    } as never);
+    vi.mocked(recordFirstClipExport).mockResolvedValue({ utm_source: "reddit" });
+    vi.mocked(fetchBackend).mockRejectedValueOnce(new Error("api fora do ar"));
+
+    const response = await POST();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ first_export: true });
   });
 });

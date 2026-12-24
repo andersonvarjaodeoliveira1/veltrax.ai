@@ -147,6 +147,18 @@ async def publish_facebook(ctx: Dict[str, Any]) -> Dict[str, int]:
             logger.exception("Falha ao atualizar os números das páginas")
         return result
 
+
+async def send_monthly_reports(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """Relatório mensal: fecha o mês anterior e manda um e-mail para quem teve movimento."""
+    from ..services.monthly_report_service import run_monthly_reports
+
+    try:
+        return await run_monthly_reports()
+    except Exception:  # noqa: BLE001 - o fechamento tenta de novo no próximo dia 1
+        logger.exception("Falha ao enviar os relatórios mensais")
+        return {"month": None, "sent": 0, "skipped": 0, "failed": 0}
+
+
 # Worker configuration for arq
 class WorkerSettings:
     """Configuration for arq worker."""
@@ -157,7 +169,7 @@ class WorkerSettings:
     config = Config()
 
     # Functions to run
-    functions = [process_video_task, prepare_editor, export_editor, combine_editor]
+    functions = [process_video_task, prepare_editor, export_editor, combine_editor, send_monthly_reports]
     queue_name = "clipgringa_tasks"
     health_check_interval = 30
 
@@ -174,4 +186,8 @@ class WorkerSettings:
     max_jobs = 4  # Process up to 4 jobs simultaneously
     from arq import cron
 
-    cron_jobs = [cron(publish_facebook, minute=set(range(0, 60, 5)), run_at_startup=False, unique=True)]
+    cron_jobs = [
+        cron(publish_facebook, minute=set(range(0, 60, 5)), run_at_startup=False, unique=True),
+        # Relatório mensal: dia 1 às 12:00 UTC (9h de Brasília) fecha o mês anterior.
+        cron(send_monthly_reports, day=1, hour=12, minute=0, run_at_startup=False, unique=True),
+    ]
