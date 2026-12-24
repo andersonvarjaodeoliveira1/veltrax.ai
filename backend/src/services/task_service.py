@@ -21,6 +21,12 @@ from ..repositories.source_repository import SourceRepository
 from ..repositories.clip_repository import ClipRepository
 from ..repositories.cache_repository import CacheRepository
 from .video_service import VideoService
+from ..ai import translate_captions
+from ..clip_translation import (
+    language_name,
+    normalize_caption_language,
+    translate_caption_segments,
+)
 from .clip_service import ClipEditingMixin
 from ..repositories.edit_transaction import serialized_task_edit, task_edit_transaction, TaskCancelled
 from ..repositories.task_run_guard import exclusive_task_run, task_run_guard
@@ -32,7 +38,12 @@ from .task_completion_email_service import (
 from ..config import Config, get_config
 from ..youtube_utils import cleanup_downloaded_files, extract_video_id
 from ..clip_cleanup import normalize_clip_cleanup_settings
-from ..ai import TRANSCRIPT_ANALYSIS_CACHE_VERSION
+from ..ai import (
+    TRANSCRIPT_ANALYSIS_CACHE_VERSION,
+    normalize_clip_count,
+    normalize_clip_focus,
+    normalize_clip_length,
+)
 from ..clip_source_map import load_clip_caption_settings
 
 logger = logging.getLogger(__name__)
@@ -52,11 +63,27 @@ class TaskService(ClipEditingMixin):
         self.config = config or get_config()
 
     @staticmethod
-    def _build_cache_key(url: str, source_type: str, processing_mode: str) -> str:
+    def _build_cache_key(
+        url: str,
+        source_type: str,
+        processing_mode: str,
+        clip_focus: Optional[str] = None,
+        clip_count: Optional[int] = None,
+        clip_length: Optional[str] = None,
+    ) -> str:
         payload = (
             f"{source_type}|{processing_mode}|"
             f"{TRANSCRIPT_ANALYSIS_CACHE_VERSION}|{url.strip()}"
         )
+        focus = normalize_clip_focus(clip_focus)
+        if focus:
+            # Recortar por comando escolhe outros trechos: a análise guardada é outra.
+            payload = f"{payload}|focus:{focus}"
+        # Duração e quantidade também mudam a análise guardada.
+        if (count := normalize_clip_count(clip_count)) is not None:
+            payload = f"{payload}|count:{count}"
+        if (length := normalize_clip_length(clip_length)) and length != "padrao":
+            payload = f"{payload}|length:{length}"
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def _is_stale_queued_task(self, task: Dict[str, Any]) -> bool:
@@ -267,7 +294,16 @@ class TaskService(ClipEditingMixin):
             logger.info(f"Starting processing for task {task_id}")
             started_at = datetime.utcnow()
             stage_timings: Dict[str, float] = {}
-            cache_key = self._build_cache_key(url, source_type, processing_mode)
+            # Recortar por comando ("só o trecho sobre preço") fica guardado na tarefa,
+            # como o título: assim a retomada de um processamento interrompido também
+            # escolhe os trechos com o mesmo pedido do membro.
+            task_settings = await self._load_task_source_settings(task_id)
+            clip_focus = normalize_clip_focus(task_settings.get("clip_focus"))
+            clip_count = normalize_clip_count(task_settings.get("clip_count"))
+            clip_length = normalize_clip_length(task_settings.get("clip_length"))
+            cache_key = self._build_cache_key(
+                url, source_type, processing_mode, clip_focus, clip_count, clip_length
+            )
 
             cache_entry = await self.cache_repo.get_cache(self.db, cache_key)
             cached_transcript = (
@@ -333,6 +369,9 @@ class TaskService(ClipEditingMixin):
                 max_video_duration=max_video_duration,
                 cached_transcript=cached_transcript,
                 cached_analysis_json=cached_analysis_json,
+                clip_focus=clip_focus,
+                clip_count=clip_count,
+                clip_length=clip_length,
                 progress_callback=update_progress,
                 should_cancel=should_cancel,
             )
@@ -370,14 +409,28 @@ class TaskService(ClipEditingMixin):
                 analysis_json=result.get("analysis_json"),
             )
 
+            video_path = Path(result["video_path"])
             # O membro pode pedir os cortes sem o título automático no início do vídeo. A escolha fica guardada
             # na tarefa, então vale também quando o processamento é retomado.
-            burn_hook_title = (await self._load_task_source_settings(task_id)).get("add_hook_title", True)
+            task_settings = await self._load_task_source_settings(task_id)
+            burn_hook_title = task_settings.get("add_hook_title", True)
+            caption_language = normalize_caption_language(task_settings.get("caption_language"))
             for segment in segments_to_render:
                 if isinstance(segment, dict):
                     segment["burn_hook_title"] = burn_hook_title
-
-            video_path = Path(result["video_path"])
+            if caption_language:
+                # Legenda traduzida: traduz uma vez as falas dos cortes (e o título de gancho) e guarda
+                # ao lado do cache da transcrição; a renderização depois só lê o resultado.
+                await update_progress(
+                    68,
+                    f"Translating captions to {language_name(caption_language)}...",
+                )
+                await translate_caption_segments(
+                    video_path,
+                    segments_to_render,
+                    caption_language,
+                    call=translate_captions,
+                )
             total_clips = len(segments_to_render)
             clips_output_dir = Path(self.config.temp_dir) / "clips"
             clips_output_dir.mkdir(parents=True, exist_ok=True)
@@ -420,6 +473,7 @@ class TaskService(ClipEditingMixin):
                         output_format,
                         add_subtitles,
                         normalized_cleanup_settings,
+                        caption_language,
                     ))
                     try:
                         return await asyncio.shield(render)

@@ -38,6 +38,8 @@ from ...clip_cleanup import (
     updated_cleanup_settings,
 )
 from ...video_utils import VALID_OUTPUT_FORMATS
+from ...ai import normalize_clip_count, normalize_clip_focus, normalize_clip_length
+from ...clip_translation import normalize_caption_language
 from ...admin_auth import require_admin_user
 import redis.asyncio as redis
 from ...clip_editor import export_with_preset, EXPORT_PRESETS
@@ -192,6 +194,9 @@ async def _save_task_source_metadata(
         await redis_client.aclose()
 
 
+_UNSET = object()
+
+
 def _merge_task_source_metadata(
     existing: Dict[str, Any] | None,
     *,
@@ -201,6 +206,10 @@ def _merge_task_source_metadata(
     add_subtitles: Any = None,
     add_hook_title: Any = None,
     cleanup_settings: Dict[str, Any] | None = None,
+    clip_focus: Any = _UNSET,
+    caption_language: Any = _UNSET,
+    clip_count: Any = _UNSET,
+    clip_length: Any = _UNSET,
 ) -> Dict[str, Any]:
     merged = dict(existing or {})
 
@@ -216,6 +225,34 @@ def _merge_task_source_metadata(
         merged["add_hook_title"] = add_hook_title
     if cleanup_settings:
         merged.update(cleanup_settings)
+    # Recortar por comando: string vazia ou None limpa o pedido; ausente (None sem
+    # ser passado) mantém o que já estava guardado na tarefa.
+    if clip_focus is not _UNSET:
+        focus = normalize_clip_focus(clip_focus)
+        if focus:
+            merged["clip_focus"] = focus
+        else:
+            merged.pop("clip_focus", None)
+    # Legenda traduzida: "original"/vazio volta para o idioma do vídeo; ausente mantém o guardado.
+    if caption_language is not _UNSET:
+        language = normalize_caption_language(caption_language)
+        if language:
+            merged["caption_language"] = language
+        else:
+            merged.pop("caption_language", None)
+    # Duração e quantidade escolhidas pelo membro: ausente mantém o guardado; vazio limpa.
+    if clip_count is not _UNSET:
+        count = normalize_clip_count(clip_count)
+        if count:
+            merged["clip_count"] = count
+        else:
+            merged.pop("clip_count", None)
+    if clip_length is not _UNSET:
+        length = normalize_clip_length(clip_length)
+        if length and length != "padrao":
+            merged["clip_length"] = length
+        else:
+            merged.pop("clip_length", None)
 
     return merged
 
@@ -334,6 +371,10 @@ async def create_task(request: Request, db: AsyncSession = Depends(get_db)):
         add_subtitles = True
     # Título automático no início do vídeo: só sai quando o membro pede "sem título".
     add_hook_title = data.get("add_hook_title") is not False
+    clip_focus = normalize_clip_focus(data.get("clip_focus"))
+    clip_count = normalize_clip_count(data.get("clip_count"))
+    clip_length = normalize_clip_length(data.get("clip_length"))
+    caption_language = normalize_caption_language(data.get("caption_language"))
     cleanup_settings = new_task_cleanup_settings(data)
     if not raw_source or not raw_source.get("url"):
         raise HTTPException(status_code=400, detail="Source URL is required")
@@ -388,6 +429,10 @@ async def create_task(request: Request, db: AsyncSession = Depends(get_db)):
                         add_subtitles=add_subtitles,
                         add_hook_title=add_hook_title,
                         cleanup_settings=cleanup_settings,
+                        clip_focus=clip_focus,
+                        caption_language=caption_language,
+                        clip_count=clip_count,
+                        clip_length=clip_length,
                     ),
                     db=db,
                 )
