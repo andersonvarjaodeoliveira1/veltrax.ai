@@ -15,6 +15,7 @@ from ...models import User
 from ...services.affiliate_email_service import AffiliateEmailService
 from ...services.password_reset_email_service import PasswordResetEmailService
 from ...services.signup_request_email_service import SignupRequestEmailService
+from ...services.webhook_service import WebhookService, normalize_url
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/account", tags=["account"])
@@ -176,4 +177,45 @@ async def send_signup_request_email(
         logger.exception("Falha ao enviar o e-mail de cadastro (%s) do usuário %s", body.event, user_id)
         raise HTTPException(status_code=502, detail="Falha ao enviar o e-mail") from exc
 
-    return {"status": "ok"}
+
+# ---------------------------------------------------------------- webhook de saída
+
+
+class WebhookUrlRequest(BaseModel):
+    url: str = ""
+
+
+def _webhook_user(request: Request) -> str:
+    return get_authenticated_user_id(request, get_config())
+
+
+@router.get("/webhook")
+async def get_webhook(request: Request, db: AsyncSession = Depends(get_db)):
+    """Endereço que recebe um POST quando os cortes ficam prontos (vazio = desligado)."""
+    return {"url": await WebhookService(db).get_url(_webhook_user(request))}
+
+
+@router.put("/webhook")
+async def put_webhook(
+    body: WebhookUrlRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        url = normalize_url(body.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await WebhookService(db).set_url(_webhook_user(request), url)
+    return {"url": url}
+
+
+@router.post("/webhook/test")
+async def test_webhook(request: Request, db: AsyncSession = Depends(get_db)):
+    """Manda um aviso de teste para quem salvou o endereço."""
+    try:
+        delivered = await WebhookService(db).send_test(_webhook_user(request))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not delivered:
+        raise HTTPException(status_code=502, detail="O endereço não respondeu. Confira o webhook e tente de novo.")
+    return {"ok": True}

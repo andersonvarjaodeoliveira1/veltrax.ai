@@ -28,6 +28,7 @@ from ..clip_translation import (
     translate_caption_segments,
 )
 from .clip_service import ClipEditingMixin
+from .webhook_service import WebhookService
 from ..repositories.edit_transaction import serialized_task_edit, task_edit_transaction, TaskCancelled
 from ..repositories.task_run_guard import exclusive_task_run, task_run_guard
 from .billing_service import BillingService
@@ -583,6 +584,8 @@ class TaskService(ClipEditingMixin):
                 task_id=task_id,
                 clips_count=len(clip_ids),
             )
+            # Webhook de saída: avisa o sistema do membro que os cortes estão prontos (falha só no log).
+            await WebhookService(self.db).send_task_completed(task_id)
 
             logger.info(
                 f"Task {task_id} completed successfully with {len(clip_ids)} clips"
