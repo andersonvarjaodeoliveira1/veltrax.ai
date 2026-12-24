@@ -7,7 +7,7 @@ import { ACCOUNT_SITES, probeSite, writeChoice, readChoice, type SiteState } fro
 import { isNewerVersion } from "@/components/app/extension-update-notice";
 import { cn } from "@/lib/utils";
 
-const FLOW_URL = "https://labs.google/fx/pt/tools/flow";
+import { flowHomeUrl } from "@/lib/flow-url";
 const EXT_VERSION = "1.24.2";
 const GEMINI_OK_KEY = "gv-gemini-ok-v1";
 const GEMINI_OK_DAYS = 30;
@@ -85,7 +85,7 @@ export function ConnectAll() {
     setStarted(true);
     writeChoice("gemini");
     opened.current = [];
-    openTab(FLOW_URL);
+    openTab(flowHomeUrl());
     openTab(ACCOUNT_SITES.gemini.url);
   };
 

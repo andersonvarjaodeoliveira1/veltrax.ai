@@ -57,6 +57,7 @@ def db():
                 email TEXT NOT NULL DEFAULT '',
                 plan TEXT,
                 credits INTEGER,
+                authuser INTEGER,
                 active BOOLEAN NOT NULL DEFAULT 0,
                 created_at TEXT,
                 checked_at TEXT
@@ -264,3 +265,41 @@ def test_http_add_account_with_bad_email_is_400(client):
     response = client.post("/flow/accounts", json={"label": "X", "email": "sem-arroba"}, headers={"x-user": "u-http2"})
     assert response.status_code == 400
     assert response.json()["detail"] == "E-mail inválido"
+
+
+@pytest.mark.asyncio
+async def test_authuser_is_saved_checked_and_cleared(db):
+    service = FlowAccountsService(db)
+    a = await service.add_account("u1", "Pessoal", "a@gmail.com", 0)
+    assert a["authuser"] == 0
+    b = await service.add_account("u1", "Trabalho", "b@gmail.com", "2")
+    assert b["authuser"] == 2
+    listed = {row["id"]: row for row in (await service.list_accounts("u1"))["accounts"]}
+    assert listed[a["id"]]["authuser"] == 0 and listed[b["id"]]["authuser"] == 2
+
+    assert await service.set_authuser("u1", a["id"], "1") is True
+    assert await service.set_authuser("u1", a["id"], None) is True
+    listed = {row["id"]: row for row in (await service.list_accounts("u1"))["accounts"]}
+    assert listed[a["id"]]["authuser"] is None
+    assert await service.set_authuser("u1", "nao-existe", 1) is False
+    with pytest.raises(ValueError):
+        await service.set_authuser("u1", a["id"], 10)
+    with pytest.raises(ValueError):
+        await service.add_account("u1", "X", "", "abc")
+
+
+def test_http_authuser_can_be_added_and_patched(client):
+    headers = {"x-user": "u-auth"}
+    created = client.post("/flow/accounts", json={"label": "Trabalho", "authuser": 1}, headers=headers)
+    assert created.status_code == 200 and created.json()["authuser"] == 1
+    account_id = created.json()["id"]
+
+    patched = client.patch(f"/flow/accounts/{account_id}", json={"authuser": 3}, headers=headers)
+    assert patched.status_code == 200
+    assert patched.json()["accounts"][0]["authuser"] == 3
+
+    cleared = client.patch(f"/flow/accounts/{account_id}", json={"authuser": None}, headers=headers)
+    assert cleared.status_code == 200 and cleared.json()["accounts"][0]["authuser"] is None
+
+    assert client.patch(f"/flow/accounts/{account_id}", json={"authuser": 12}, headers=headers).status_code == 422
+    assert client.patch(f"/flow/accounts/{account_id}", json={}, headers=headers).status_code == 400

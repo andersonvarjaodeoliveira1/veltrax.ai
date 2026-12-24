@@ -51,7 +51,7 @@ const CHANGE_HINTS: Record<"pt" | "en" | "es", string[]> = {
   es: ["Hazla más morena y con pelo corto", "Cambia el escenario a una cocina clara", "Habla más del descuento y la urgencia", "Haz el tono más animado y divertido", "Debe tener 35 años y verse más madura", "Muestra el producto al inicio"],
 };
 
-const FLOW_URL = "https://labs.google/fx/pt/tools/flow";
+import { flowHomeUrl } from "@/lib/flow-url";
 const DEFAULT_SCENES = 4;
 const ANGLES = ["curiosity", "problem", "proof", "question"];
 type StyleState = { captions: boolean; voice: string; tone: string; custom: string; camera: string; product: boolean | null; format: string; cta: string; setting: string; avatarMix: boolean };
@@ -675,7 +675,7 @@ export function InfluencerChat() {
     void pushFlowPackage(flowPackage(), flowLabel()).then((ok) => {
       if (ok) { setFlowSend("ok"); return; }
       setFlowSend("manual");
-      window.open(FLOW_URL, "_blank", "noopener");
+      window.open(flowHomeUrl(), "_blank", "noopener");
     });
   };
   const boardsKey = boards.map((item) => item.videoPrompts.join("|")).join("##");

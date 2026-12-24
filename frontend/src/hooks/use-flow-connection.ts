@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { flowHomeUrl, rememberFlowAuthuser } from "@/lib/flow-url";
+
 export type FlowAccount = { plan: string | null; credits: number | null; seenAt: number | null; version?: string | null; flowTabs?: number | null };
 /** unknown = ainda checando · no-extension = extensão não encontrada · logged-out = Flow aberto sem login · connected = conta conectada */
 export type FlowState = "unknown" | "no-extension" | "logged-out" | "connected";
@@ -10,7 +12,7 @@ export type FlowState = "unknown" | "no-extension" | "logged-out" | "connected";
 const SEEN_KEY = "gv-flow-seen-connected";
 const SENT_EVERY_MS = 5 * 60 * 1000;
 
-type AccountsReply = { accounts?: { id: string; label: string }[]; active_id?: string | null; needs_switch?: boolean };
+type AccountsReply = { accounts?: { id: string; label: string; authuser?: number | null }[]; active_id?: string | null; needs_switch?: boolean };
 type StatusReply = { active_id?: string | null; switched?: boolean };
 
 /** Quando o servidor troca a conta do Flow por falta de créditos, avisa qual é a vez agora. */
@@ -20,16 +22,26 @@ async function announceRotation(reply: Response, remember: (id: string) => boole
   if (!status?.switched || !status.active_id) return;
   if (!remember(status.active_id)) return;
   let label = "outra conta";
+  let authuser: number | null = null;
   try {
     const accounts = await fetch("/api/flow/accounts", { cache: "no-store" });
     if (accounts.ok) {
       const body = (await accounts.json()) as AccountsReply;
-      label = body.accounts?.find((item) => item.id === status.active_id)?.label || label;
+      const active = body.accounts?.find((item) => item.id === status.active_id);
+      label = active?.label || label;
+      authuser = typeof active?.authuser === "number" ? active.authuser : null;
     }
   } catch {
     // sem o rótulo da conta, o aviso usa "outra conta"
   }
-  toast.info(`Os créditos da conta anterior acabaram. A vez agora é da conta "${label}" — troque a conta do Google no navegador para o Flow usar essa.`, { duration: 15000 });
+  rememberFlowAuthuser(authuser);
+  toast.info(`Os créditos da conta anterior acabaram. A vez agora é da conta "${label}".`, {
+    duration: 15000,
+    action: {
+      label: authuser === null ? "Abrir o Flow" : `Abrir o Flow na conta ${authuser}`,
+      onClick: () => window.open(flowHomeUrl(authuser), "_blank", "noopener"),
+    },
+  });
 }
 
 /** Pergunta à extensão se a conta do Flow está conectada, avisa o membro quando muda e informa o servidor (Admin). */

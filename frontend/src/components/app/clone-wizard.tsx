@@ -121,7 +121,7 @@ function rememberTranscript(key: string | null, text: string) {
     window.localStorage.setItem(REF_CACHE_KEY, JSON.stringify(Object.fromEntries(keep)));
   } catch { /* storage unavailable */ }
 }
-const FLOW_HOME_URL = "https://labs.google/fx/pt/tools/flow";
+import { flowHomeUrl } from "@/lib/flow-url";
 // Créditos do Flow por geração de 8s (conta sem Lower Priority). Fonte: support.google.com/flow/answer/16526234. Podem mudar.
 const NEXT_HINTS = [
   "separe a referência em cenas (botão “Separar em cenas”) e, se escolheu variar a copy, gere os ganchos, corpos e CTAs.",
@@ -1158,7 +1158,7 @@ export function CloneWizard() {
     }
     if (flowState === "connected") return null; // conectada sem plano lido: libera tudo, sem aviso
     if (flowState === "logged-out") {
-      return <p role="status" data-testid="flow-account" className={`${base} border-[#F5B454]/40 bg-[#F5B454]/10`}>Sua conta do Flow não está conectada. <a className="underline" href={FLOW_HOME_URL} target="_blank" rel="noopener noreferrer">Abra o Flow</a> e entre com a conta Google que tem o Flow. Enquanto isso você já pode preparar os roteiros e prompts.</p>;
+      return <p role="status" data-testid="flow-account" className={`${base} border-[#F5B454]/40 bg-[#F5B454]/10`}>Sua conta do Flow não está conectada. <a className="underline" href={flowHomeUrl()} target="_blank" rel="noopener noreferrer">Abra o Flow</a> e entre com a conta Google que tem o Flow. Enquanto isso você já pode preparar os roteiros e prompts.</p>;
     }
     return <p role="status" data-testid="flow-account" className={`${base} border-[#F5B454]/40 bg-[#F5B454]/10`}>Não encontrei a extensão do Flow neste navegador. <a className="underline" href="/conectar-flow">Conectar ao Flow</a> (leva 2 minutos). Sem ela, você usa os prompts à mão.</p>;
   })();
@@ -1424,7 +1424,7 @@ clearTarget();
           try { window.sessionStorage.setItem("gv-flow-redirected", redirectSig); } catch { /* storage unavailable */ }
           markSent(); // a pessoa vai gerar no Flow: o projeto espera até 2 horas
           // Com a extensão, ela mesma abre o Flow; sem ela, tentamos abrir daqui.
-          void extensionGotIt.current.then((ok) => { if (!ok) { const opened = window.open(FLOW_HOME_URL, "_blank"); if (!opened) setRedirectBlocked(true); } });
+          void extensionGotIt.current.then((ok) => { if (!ok) { const opened = window.open(flowHomeUrl(), "_blank"); if (!opened) setRedirectBlocked(true); } });
           return null;
         }
         return n - 1;
@@ -1556,7 +1556,7 @@ clearTarget();
       if (policyBlocked) return;
       markSent();
       void copy("flow-send", flowPackage());
-      void pushPackage(flowPackage()).then((ok) => { if (!ok) { setError("A extensão não confirmou o recebimento do pacote. Aperte Ctrl+F5 nesta página (e confira se a extensão está ligada e na versão 1.24.2) e clique em Enviar para o Flow de novo."); window.open(FLOW_HOME_URL, "_blank", "noopener"); } });
+      void pushPackage(flowPackage()).then((ok) => { if (!ok) { setError("A extensão não confirmou o recebimento do pacote. Aperte Ctrl+F5 nesta página (e confira se a extensão está ligada e na versão 1.24.2) e clique em Enviar para o Flow de novo."); window.open(flowHomeUrl(), "_blank", "noopener"); } });
     };
     const assembling_ = Object.values(built).some((b) => b.state === "running");
     return (
@@ -1834,7 +1834,7 @@ clearTarget();
             <div className="h-1.5 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#A98BFF] transition-all duration-1000" style={{ width: `${redirectBlocked ? 100 : ((1 - (redirectIn ?? 1)) / 1) * 100}%` }} /></div>
             <p className="text-xs text-muted-foreground">Tudo pronto. A extensão recebe o pacote, abre um projeto novo e gera as imagens e os vídeos sozinha. Você não precisa copiar nem colar nada.</p>
             <div className="flex gap-2">
-              <a href={FLOW_HOME_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-full border border-border px-3 py-1.5 text-xs hover:text-foreground" onClick={() => { markSent(); setRedirectIn(null); setRedirectBlocked(false); }}>Abrir o Flow agora</a>
+              <a href={flowHomeUrl()} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-full border border-border px-3 py-1.5 text-xs hover:text-foreground" onClick={() => { markSent(); setRedirectIn(null); setRedirectBlocked(false); }}>Abrir o Flow agora</a>
               {redirectIn !== null && <button type="button" className="text-xs underline" onClick={() => setRedirectIn(null)}>Cancelar</button>}
             </div>
           </section>
@@ -2350,7 +2350,7 @@ clearTarget();
                   {modelChooser()}
                   <p className="text-xs text-muted-foreground">{lowPriority ? "No Flow, use o modelo “Veo 3.1 - Lite [Lower Priority]”, 8s e x1. O Flow mostra “A geração vai usar 0 créditos”. " : "No Flow, use o modelo escolhido acima, 8s e x1. "}Com a extensão, isso é feito sozinho: clique em “Enviar para o Flow”. O pacote vai direto para a extensão, sem copiar e colar.</p>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" size="sm" className="rounded-full bg-gradient-to-br from-[#8B5CF6] to-[#7B3FE4] text-white" onClick={() => { markSent(); void copy("flow-send", flowPackage()); void pushPackage(flowPackage()).then((ok) => { if (!ok) window.open(FLOW_HOME_URL, "_blank", "noopener"); }); }}>
+                    <Button type="button" size="sm" className="rounded-full bg-gradient-to-br from-[#8B5CF6] to-[#7B3FE4] text-white" onClick={() => { markSent(); void copy("flow-send", flowPackage()); void pushPackage(flowPackage()).then((ok) => { if (!ok) window.open(flowHomeUrl(), "_blank", "noopener"); }); }}>
                       <ExternalLink className="size-3.5" /> Enviar para o Flow
                     </Button>
                     {copyButton("flow-pack", flowPackage(), "Copiar pacote para o Flow")}

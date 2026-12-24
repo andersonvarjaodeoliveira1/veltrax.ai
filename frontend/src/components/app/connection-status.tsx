@@ -7,7 +7,7 @@ import { useFlowConnection } from "@/hooks/use-flow-connection";
 import { isNewerVersion } from "@/components/app/extension-update-notice";
 import { ACCOUNT_AI_EVENT, ACCOUNT_SITES, OPEN_ACCOUNT_AI_EVENT, isAccountSite, readChoice } from "@/lib/account-ai";
 
-const FLOW_URL = "https://labs.google/fx/pt/tools/flow";
+import { flowHomeUrl } from "@/lib/flow-url";
 type Tone = "ok" | "warn" | "bad" | "idle";
 type Row = { id: string; label: string; tone: Tone; text: string; action?: { label: string; href?: string; onClick?: () => void; external?: boolean } };
 
@@ -59,7 +59,7 @@ export function ConnectionStatus() {
   // 2) Flow
   if (state === "unknown") rows.push({ id: "flow", label: "Flow", tone: "idle", text: "Verificando…" });
   else if (state === "no-extension") rows.push({ id: "flow", label: "Flow", tone: "idle", text: "Precisa da extensão primeiro." });
-  else if (state === "logged-out") rows.push({ id: "flow", label: "Flow", tone: "warn", text: "Flow aberto, mas sem login.", action: { label: "Abrir o Flow e entrar", href: FLOW_URL, external: true } });
+  else if (state === "logged-out") rows.push({ id: "flow", label: "Flow", tone: "warn", text: "Flow aberto, mas sem login.", action: { label: "Abrir o Flow e entrar", href: flowHomeUrl(), external: true } });
   else rows.push({ id: "flow", label: "Flow", tone: "ok", text: `Conta conectada${account.plan ? ` (${account.plan})` : ""}.` });
   // 3) Conta de IA
   const siteName = choice && isAccountSite(choice) ? ACCOUNT_SITES[choice].label : "";

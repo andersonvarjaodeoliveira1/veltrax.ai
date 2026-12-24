@@ -142,10 +142,13 @@ async def save_flow_status(body: FlowStatus, request: Request, db: AsyncSession 
 class FlowAccountRequest(BaseModel):
     label: str = Field(default="", max_length=80)
     email: str = Field(default="", max_length=255)
+    # Posição da conta Google no navegador (0 = primeira logada), usada para abrir o Flow já nela.
+    authuser: int | None = Field(default=None, ge=0, le=9)
 
 
 class FlowAccountPatch(BaseModel):
-    active: bool = True
+    active: bool | None = None
+    authuser: int | None = Field(default=None, ge=0, le=9)
 
 
 @flow_router.get("/accounts")
@@ -159,7 +162,7 @@ async def add_flow_account(
     body: FlowAccountRequest, request: Request, db: AsyncSession = Depends(get_db)
 ):
     try:
-        return await FlowAccountsService(db).add_account(_uid(request), body.label, body.email)
+        return await FlowAccountsService(db).add_account(_uid(request), body.label, body.email, body.authuser)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -171,11 +174,21 @@ async def activate_flow_account(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    if not body.active:
+    service = FlowAccountsService(db)
+    if body.active is False:
         raise HTTPException(status_code=400, detail="Use active=true para escolher a conta")
-    if not await FlowAccountsService(db).set_active(_uid(request), account_id):
+    if body.active is True and not await service.set_active(_uid(request), account_id):
         raise HTTPException(status_code=404, detail="Conta não encontrada")
-    return await FlowAccountsService(db).list_accounts(_uid(request))
+    if "authuser" in body.model_fields_set:
+        try:
+            updated = await service.set_authuser(_uid(request), account_id, body.authuser)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not updated:
+            raise HTTPException(status_code=404, detail="Conta não encontrada")
+    if body.active is None and "authuser" not in body.model_fields_set:
+        raise HTTPException(status_code=400, detail="Envie active=true ou authuser")
+    return await service.list_accounts(_uid(request))
 
 
 @flow_router.delete("/accounts/{account_id}")

@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
+import { flowHomeUrl, rememberFlowAuthuser } from "@/lib/flow-url";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -14,6 +15,7 @@ type FlowAccountRow = {
   email: string;
   plan: string | null;
   credits: number | null;
+  authuser: number | null;
   active: boolean;
   checked_at?: string | null;
 };
@@ -38,9 +40,14 @@ export function FlowAccountsSettings() {
   const [data, setData] = useState<FlowAccountsResponse | null>(null);
   const [label, setLabel] = useState("");
   const [email, setEmail] = useState("");
+  const [authuser, setAuthuser] = useState("");
   const [busy, setBusy] = useState("");
 
-  const apply = (next: FlowAccountsResponse) => setData(next);
+  const apply = (next: FlowAccountsResponse) => {
+    setData(next);
+    // O Flow aberto pelo site já vai na conta Google da conta ativa do Flow.
+    rememberFlowAuthuser(next.accounts.find((account) => account.active)?.authuser ?? null);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -78,13 +85,18 @@ export function FlowAccountsSettings() {
         fetch("/api/flow/accounts", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ label: label.trim(), email: email.trim() }),
+          body: JSON.stringify({
+            label: label.trim(),
+            email: email.trim(),
+            authuser: authuser.trim() === "" ? null : Number(authuser),
+          }),
         }),
       "Flow account added.",
     );
     if (ok) {
       setLabel("");
       setEmail("");
+      setAuthuser("");
     }
   }
 
@@ -117,8 +129,19 @@ export function FlowAccountsSettings() {
                   {account.email || "no email"}
                   {account.plan ? ` · ${account.plan}` : ""}
                   {account.credits === null ? " · credits not read yet" : ` · ${account.credits} credits`}
+                  {account.authuser === null ? "" : ` · Google #${account.authuser}`}
                 </p>
               </div>
+              {account.authuser === null ? null : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => window.open(flowHomeUrl(account.authuser), "_blank", "noopener")}
+                >
+                  Open Flow
+                </Button>
+              )}
               {!account.active ? (
                 <Button
                   type="button"
@@ -156,6 +179,11 @@ export function FlowAccountsSettings() {
         </ul>
       ) : null}
 
+      <p className="text-xs text-muted-foreground">
+        Sign in to every Google account you use in the same Chrome window. The number is the account position in the browser: 0 for the
+        first (default) account, 1 for the second, and so on. With it, the Flow links open already on that account.
+      </p>
+
       <div className="flex flex-wrap items-end gap-2">
         <label className="min-w-[160px] flex-1 space-y-1 text-xs text-muted-foreground">
           Account name
@@ -171,7 +199,17 @@ export function FlowAccountsSettings() {
             disabled={busy !== ""}
           />
         </label>
-        <Button type="button" variant="outline" onClick={() => void add()} disabled={busy !== "" || (!label.trim() && !email.trim())}>
+        <label className="w-[110px] space-y-1 text-xs text-muted-foreground">
+          Google #
+          <Input
+            inputMode="numeric"
+            value={authuser}
+            onChange={(event) => setAuthuser(event.target.value.replace(/\D/g, "").slice(0, 1))}
+            placeholder="0"
+            disabled={busy !== ""}
+          />
+        </label>
+        <Button type="button" variant="outline" onClick={() => void add()} disabled={busy !== "" || (!label.trim() && !email.trim() && authuser.trim() === "")}>
           <Plus className="size-4" aria-hidden />
           {busy === "add" ? "Adding…" : "Add account"}
         </Button>
