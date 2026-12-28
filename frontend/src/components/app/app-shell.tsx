@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BarChart3, Coins, CornerDownLeft, Download, Film, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow, Shirt } from "lucide-react";
+import { ArrowRight, BarChart3, Coins, CornerDownLeft, Download, Film, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Radio, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow, Shirt } from "lucide-react";
 import { toast } from "sonner";
 import { TestBanner } from "@/components/app/test-banner";
 import { AccountAiRelay } from "@/components/app/account-ai-relay";
@@ -58,6 +58,7 @@ const NAV: NavItem[] = [
   { href: "/juntar-videos", label: "Juntar vídeos", icon: Film, match: (p) => p.startsWith("/juntar-videos") },
   { href: "/minhas-apis", label: "Minhas APIs", icon: KeyRound, match: (p) => p.startsWith("/minhas-apis") },
   { href: "/relatorio", label: "Relatório e indicação", sub: "Seu mês, indique e ganhe e equipe", icon: BarChart3, match: (p) => p.startsWith("/relatorio") },
+  { href: "/radio", label: "Rádio", sub: "Enquanto os cortes ficam prontos", icon: Radio, match: (p) => p.startsWith("/radio") },
   { href: WHATSAPP_URL, label: "API e Flow", group: "Comprar", icon: ShoppingCart, match: () => false, external: true },
   { href: ADMIN_WHATSAPP_URL, label: "Mais tokens", icon: Coins, match: () => false, external: true },
   { href: PLAN_WHATSAPP_URL, label: "Assinar um plano", icon: MessageCircle, match: () => false, external: true },
