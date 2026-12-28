@@ -10,11 +10,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Heart, Loader2, Pause, Play, Radio as RadioIcon, RotateCcw, Search, SkipBack, SkipForward, Square,
-} from "lucide-react";
+import { Heart, Loader2, Pause, Play, RotateCcw, Search, SkipBack, SkipForward, Square } from "lucide-react";
 
-import { PageHeader } from "@/components/app/page-header";
 import { cn } from "@/lib/utils";
 import { barRows, dbLabel, spectrumLines, vuBlocks } from "@/lib/radio-spectrum";
 import { useRadio, type Station } from "./radio-player";
@@ -152,13 +149,7 @@ export function RadioTerminal() {
     : spectrumLines(radio.bands, radio.peaks, 56, 10);
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-8">
-      <PageHeader
-        icon={RadioIcon}
-        title="Rádio"
-        description="Música para trabalhar enquanto os cortes ficam prontos: estações do mundo inteiro, com espectro de verdade. Toca aqui no navegador, sem instalar nada."
-      />
-
+    <div className="w-full space-y-4">
       <div className="overflow-hidden rounded-[14px] border border-[#2c2c40] bg-[#0a0b17] text-[#f6f5ff] shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)]">
         {/* barra do título */}
         <div className="flex items-center gap-2 border-b border-[#2c2c40] bg-[#161627] px-3 py-2 font-mono text-[12px]">

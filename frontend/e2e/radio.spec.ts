@@ -15,7 +15,8 @@ test("o membro abre a aba Rádio e vê as estações", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Rádio" }).first().click();
   await expect(page).toHaveURL(/\/radio$/);
-  await expect(page.getByRole("heading", { name: "Rádio" })).toBeVisible();
+  // O título aparece uma vez só (cabeçalho da página, não do componente).
+  await expect(page.getByRole("heading", { name: "Rádio", level: 1 })).toHaveCount(1);
 
   // A curadoria aparece mesmo sem busca.
   await expect(page.getByText("SomaFM Groove Salad")).toBeVisible();
@@ -58,6 +59,6 @@ test("o player não desmonta a tela quando o navegador barra o áudio", async ({
   await expect(page.getByText("SomaFM Groove Salad")).toBeVisible();
   await page.getByRole("button", { name: "Tocar SomaFM Groove Salad" }).click();
   // A tela continua inteira e o botão de tocar segue disponível.
-  await expect(page.getByRole("button", { name: /^Tocar$/ })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Rádio" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tocar SomaFM Groove Salad" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Rádio", level: 1 })).toHaveCount(1);
 });

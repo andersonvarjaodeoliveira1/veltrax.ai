@@ -89,6 +89,14 @@ describe("Rádio", () => {
     expect(document.body.textContent).toMatch(/[\u2800-\u28FF]/);
   });
 
+  it("não repete o cabeçalho: o título fica só na página", async () => {
+    stubFetch([STATION]);
+    render(<RadioTerminal />);
+    await screen.findByText("SomaFM Groove Salad");
+    // O componente é o miolo da tela; o cabeçalho com o título é da página.
+    expect(screen.queryByRole("heading", { name: "Rádio" })).not.toBeInTheDocument();
+  });
+
   it("avisa quando o diretório falha e mantém a seleção fixa", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "fora do ar" }), { status: 502 })));
     render(<RadioTerminal />);
