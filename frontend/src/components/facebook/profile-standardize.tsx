@@ -16,11 +16,61 @@ export function ProfileStandardize({ pages, onChange }: { pages: FbPage[]; onCha
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [loadingFrom, setLoadingFrom] = useState<string | null>(null);
+  // Categoria: o ID vem de uma página que já está certa e é aplicado às demais.
+  const [reference, setReference] = useState<FbPage | null>(null);
+  const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [categoryId, setCategoryId] = useState("");
+  const [loadingCats, setLoadingCats] = useState(false);
+  const [busyCategory, setBusyCategory] = useState(false);
   const conectadas = pages.filter((p) => p.meta_connected);
   if (conectadas.length === 0) return null;
 
   const toggle = (id: string) => setPicked((a) => ({ ...a, [id]: !a[id] }));
   const selecionadas = conectadas.filter((p) => picked[p.id]);
+
+  const lerCategorias = async (p: FbPage) => {
+    setReference(p);
+    setLoadingCats(true);
+    setCategories([]);
+    setCategoryId("");
+    try {
+      const prof = await fb.getPageProfile(p.id);
+      const lista = prof.categories?.length ? prof.categories : [];
+      setCategories(lista);
+      if (lista.length) setCategoryId(lista[0].id);
+      else toast.error(`${p.name} não devolveu a lista de categorias`);
+    } catch (problem) {
+      toast.error(`${p.name}: ${(problem as Error).message}`);
+    } finally {
+      setLoadingCats(false);
+    }
+  };
+
+  const aplicarCategoria = async () => {
+    if (!reference || !categoryId) {
+      toast.error("Escolha a página de referência e a categoria");
+      return;
+    }
+    if (selecionadas.length === 0) {
+      toast.error("Marque ao menos uma página");
+      return;
+    }
+    setBusyCategory(true);
+    let ok = 0;
+    for (const p of selecionadas) {
+      try {
+        await fb.applyPageCategory(p.id, categoryId);
+        ok += 1;
+      } catch (problem) {
+        toast.error(`${p.name}: ${(problem as Error).message}`);
+      }
+    }
+    setBusyCategory(false);
+    if (ok > 0) {
+      toast.success(ok === 1 ? "Categoria aplicada em 1 página" : `Categoria aplicada em ${ok} páginas`);
+      await onChange();
+    }
+  };;
 
   const puxar = async (p: FbPage) => {
     setLoadingFrom(p.id);
@@ -74,7 +124,7 @@ export function ProfileStandardize({ pages, onChange }: { pages: FbPage[]; onCha
         open={open}
         onClose={() => (busy ? null : setOpen(false))}
         title="Padronizar bio das páginas"
-        description="Escreva a bio curta e a descrição e aplique em várias páginas de uma vez. A categoria entra num passo seguinte."
+        description="Escreva a bio curta e a descrição e aplique em várias páginas de uma vez. A categoria é aplicada pelo ID, a partir de uma página de referência."
       >
         <div className="space-y-3">
           <div className={card}>
@@ -140,6 +190,66 @@ export function ProfileStandardize({ pages, onChange }: { pages: FbPage[]; onCha
           <button type="button" className={primary} disabled={busy} onClick={() => void aplicar()}>
             {busy ? "Aplicando…" : `Aplicar em ${selecionadas.length} ${selecionadas.length === 1 ? "página" : "páginas"}`}
           </button>
+
+          <div className={card}>
+            <div className="mb-1 text-xs font-semibold text-white/80">Categoria</div>
+            <p className="mb-2 text-[11px] leading-relaxed text-white/50">
+              A categoria é escolhida a partir de uma página que já está certa: o Facebook usa um
+              número de categoria, não o nome. Escolha a página de referência, confira a lista e
+              aplique nas páginas marcadas acima.
+            </p>
+            <div className="mb-2 flex flex-wrap gap-2">
+              {conectadas.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  disabled={loadingCats}
+                  onClick={() => void lerCategorias(p)}
+                  aria-label={`Usar ${p.name} como referência de categoria`}
+                  className={`rounded-full border px-3 py-1 text-xs disabled:opacity-60 ${
+                    reference?.id === p.id ? "border-[#C9BBFA] text-[#C9BBFA]" : "border-white/15 text-white/80"
+                  }`}
+                >
+                  {reference?.id === p.id && loadingCats ? "Lendo…" : p.name}
+                </button>
+              ))}
+            </div>
+            {reference && !loadingCats ? (
+              categories.length ? (
+                <label className="block">
+                  <span className="mb-1 block text-xs text-white/60">Categoria de {reference.name}</span>
+                  <select
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className={field}
+                    aria-label="Categoria a aplicar"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="text-[11px] text-white/50">
+                  Esta página não devolveu a lista de categorias. Confira se a conta é administradora dela.
+                </p>
+              )
+            ) : null}
+            {categoryId ? (
+              <button
+                type="button"
+                className={`${primary} mt-2`}
+                disabled={busyCategory || selecionadas.length === 0}
+                onClick={() => void aplicarCategoria()}
+              >
+                {busyCategory
+                  ? "Aplicando categoria…"
+                  : `Aplicar categoria em ${selecionadas.length} ${selecionadas.length === 1 ? "página" : "páginas"}`}
+              </button>
+            ) : null}
+          </div>
         </div>
       </Modal>
     </>

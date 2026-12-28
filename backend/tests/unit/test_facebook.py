@@ -265,3 +265,56 @@ def test_messaging_scope_only_when_enabled(monkeypatch):
     assert meta.scopes()[-1] == "pages_messaging" and "pages_messaging" in meta.login_url("1", "https://x.com/facebook/meta", "s")
     monkeypatch.setattr(Config, "_get_runtime_setting", staticmethod(lambda key: "1" if key == "META_INSIGHTS" else ""))
     assert meta.scopes()[-1] == "read_insights" and "pages_messaging" not in meta.scopes()
+
+
+@pytest.mark.asyncio
+async def test_get_page_profile_reads_the_category_ids():
+    """A categoria vem como nome E como lista com ID: só o ID serve para escrever de volta."""
+    def handler(request):
+        assert "category_list" in str(request.url)
+        return httpx.Response(200, json={
+            "about": "bio",
+            "description": "desc",
+            "category": "Product/service",
+            "category_list": [{"id": "2200", "name": "Product/service"}, {"id": "2201", "name": "Advertising/Marketing"}],
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        out = await facebook.get_page_profile(client, page_id="55", token="t")
+    assert out["category"] == "Product/service"
+    assert out["categories"] == [
+        {"id": "2200", "name": "Product/service"},
+        {"id": "2201", "name": "Advertising/Marketing"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_set_page_category_sends_the_id_list():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = request.content.decode()
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"success": True})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await facebook.set_page_category(client, page_id="55", token="tok", category_id="2200")
+    assert seen["url"].endswith("/55")
+    assert "category_list=" in seen["body"] and "2200" in seen["body"]
+
+
+@pytest.mark.asyncio
+async def test_set_page_category_refuses_a_name_instead_of_an_id():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={}))) as client:
+        with pytest.raises(ValueError, match="número"):
+            await facebook.set_page_category(client, page_id="55", token="t", category_id="Product/service")
+
+
+@pytest.mark.asyncio
+async def test_set_page_category_translates_meta_errors():
+    def handler(request):
+        return httpx.Response(400, json={"error": {"code": 190, "message": "expired"}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ValueError, match="Token vencido"):
+            await facebook.set_page_category(client, page_id="55", token="t", category_id="2200")
