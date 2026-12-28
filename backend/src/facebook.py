@@ -193,20 +193,47 @@ async def set_page_cover_file(client: httpx.AsyncClient, *, page_id: str, token:
     return photo_id
 
 
-async def get_page_profile(client: httpx.AsyncClient, *, page_id: str, token: str) -> dict[str, str]:
-    """Lê o perfil atual da página: bio curta (about), descrição e categoria."""
+async def get_page_profile(client: httpx.AsyncClient, *, page_id: str, token: str) -> dict[str, Any]:
+    """Lê o perfil atual da página: bio curta (about), descrição e categoria.
+
+    A categoria vem em dois formatos: `category` (o nome) e `category_list` (a lista
+    com os IDs). Só o ID serve para escrever de volta na Meta, então ele é lido junto.
+    """
     r = await client.get(
         f"{GRAPH}/{GRAPH_VERSION}/{page_id}",
-        params={"fields": "about,description,category", "access_token": token},
+        params={"fields": "about,description,category,category_list", "access_token": token},
     )
     body = r.json() if r.content else {}
     if r.status_code >= 400 or "error" in body:
         raise ValueError(_graph_error(body, r.status_code))
+    categorias = [
+        {"id": str(item.get("id") or ""), "name": str(item.get("name") or "")}
+        for item in (body.get("category_list") or [])
+        if isinstance(item, dict) and item.get("id")
+    ]
     return {
         "about": str(body.get("about") or ""),
         "description": str(body.get("description") or ""),
         "category": str(body.get("category") or ""),
+        "categories": categorias,
     }
+
+
+async def set_page_category(client: httpx.AsyncClient, *, page_id: str, token: str, category_id: str) -> None:
+    """Define a categoria de UMA página a partir do ID de categoria do Facebook.
+
+    O ID vem do `category_list` de uma página que já está certa: assim não se
+    adivinha o nome. Precisa de pages_manage_metadata.
+    """
+    if not category_id.isdigit():
+        raise ValueError("O ID da categoria precisa ser um número")
+    r = await client.post(
+        f"{GRAPH}/{GRAPH_VERSION}/{page_id}",
+        data={"access_token": token, "category_list": json.dumps([category_id])},
+    )
+    body = r.json() if r.content else {}
+    if r.status_code >= 400 or "error" in body:
+        raise ValueError(_graph_error(body, r.status_code))
 
 
 async def set_page_profile(client: httpx.AsyncClient, *, page_id: str, token: str, about: str | None = None, description: str | None = None) -> None:
