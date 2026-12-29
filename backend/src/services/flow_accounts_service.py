@@ -187,13 +187,26 @@ class FlowAccountsService:
         plan: Optional[str] = None,
         credits: Optional[int] = None,
         account_id: Optional[str] = None,
+        account_email: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Grava o status lido na tela do Flow na conta certa e troca a ativa se os créditos zeraram."""
+        """Grava o status lido na tela do Flow na conta certa e troca a ativa se os créditos zeraram.
+
+        Quando a extensão informa o e-mail da conta Google aberta no Flow, a leitura vai para a conta
+        cadastrada com esse e-mail. Se ela não é a ativa (o membro ainda não trocou de conta no
+        navegador), o saldo zerado não é lançado na ativa nem dispara outra troca: isso impede a
+        roda continuar girando sozinha enquanto o Flow continua na conta que acabou.
+        """
         if account_id:
             await self.set_active(user_id, account_id)
         active = await self._ensure_active(user_id)
         if active is None:  # pragma: no cover - _ensure_active sempre devolve uma conta
             return {"ok": True, "active_id": None, "switched": False}
+        target = active
+        if not account_id and account_email and account_email.strip():
+            email = account_email.strip().lower()
+            match = next((row for row in await self._rows(user_id) if str(row["email"] or "").lower() == email), None)
+            if match is not None:
+                target = match
         if account_id is None or active["id"] == account_id:
             await self.db.execute(
                 text(
@@ -206,7 +219,7 @@ class FlowAccountsService:
                     """
                 ),
                 {
-                    "id": active["id"],
+                    "id": target["id"],
                     "c": connected,
                     "p": plan,
                     "k": credits,
@@ -215,8 +228,15 @@ class FlowAccountsService:
             )
             await self.db.commit()
         switched_to = None
-        if connected and credits is not None and credits <= 0:
-            switched_to = await self._switch_for_no_credits(user_id, active["id"])
+        if connected and credits is not None:
+            if target["id"] == active["id"]:
+                if credits <= 0:
+                    switched_to = await self._switch_for_no_credits(user_id, active["id"])
+            elif credits > 0:
+                # O Flow está em outra conta cadastrada com créditos: a vez é dela.
+                await self._activate(user_id, target["id"])
+                await self.db.commit()
+                active = target
         return {
             "ok": True,
             "active_id": switched_to or active["id"],

@@ -17,6 +17,7 @@ export async function POST(request: Request) {
       connected: body.connected,
       plan: typeof body.plan === "string" ? body.plan.slice(0, 40) : null,
       credits: Number.isFinite(body.credits) ? Math.max(0, Math.round(body.credits)) : null,
+      account_email: typeof body.account_email === "string" && body.account_email.trim() ? body.account_email.trim().toLowerCase().slice(0, 255) : null,
     }),
     cache: "no-store",
   });

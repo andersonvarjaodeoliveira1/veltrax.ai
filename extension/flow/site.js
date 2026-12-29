@@ -126,6 +126,7 @@
         loggedIn: data.loggedIn !== false,
         plan: data.plan || null,
         credits: typeof data.credits === "number" ? data.credits : null,
+        email: data.email || null,
         seenAt: data.seenAt || null,
         flowTabs: tabs,
       },
