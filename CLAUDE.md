@@ -374,11 +374,21 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
   `/looks/postagem?fluxo=<id>`, que abre o lote no celular depois do login. A situação do lote sai da contagem:
   sem vídeos, pronto para postar, em andamento, concluído. Quem posta é a pessoa: o site não controla o celular nem
   o aplicativo do TikTok.
+- **Levar para o celular: QR code ou cabo USB** (pedido do dono em 29/12: "coloca as duas funções, deixa mais
+  organizado"; `phone-handoff.tsx`): quadro ao lado da fila, só no computador, com as duas opções. O QR code abre a
+  fila do lote no celular (qualquer aparelho). O cabo USB (`lib/phone-usb.ts`) copia os vídeos que faltam postar para
+  `/sdcard/Movies/ClipGringa` de um Android, pelo WebUSB do Chrome ou do Edge, com as bibliotecas `@yume-chan/adb*`
+  (carregadas só no clique). A pessoa precisa ativar a Depuração USB e tocar em Permitir no celular. É só cópia de
+  arquivo (`sync.write`) e o aviso para a galeria enxergar o vídeo: nenhum comando abre aplicativo, toca na tela ou
+  posta. O cabeçalho `Permissions-Policy` continua com `usb=()` no site todo e só `/looks/postagem` tem `usb=(self)`
+  (`next.config.ts`); como a regra vale desde a carga da página, quem chega pelo menu é recarregado no primeiro clique
+  em "Conectar o celular" (`usbBlockedByPage`). Não dá para testar sem um Android de verdade: os testes usam um
+  celular de mentira (`phone-handoff.test.tsx`) e o e2e confere a liberação do USB e o erro de "nenhum celular".
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
   Flow para multiplicar crédito, fazenda de celulares e robô que controla o celular para postar sozinho no TikTok.
   São formas de burlar a plataforma.
 - Testes: `tests/unit/test_looks.py`, `look-flow.test.tsx` (a fila), `looks-frame.test.tsx` (páginas e liberação),
-  `video-cut.test.ts`, `video-cutter.test.tsx`, `post-flows.test.tsx`,
+  `video-cut.test.ts`, `video-cutter.test.tsx`, `post-flows.test.tsx`, `phone-handoff.test.tsx`, `phone-usb.test.ts`,
   `e2e/looks-teste.spec.ts`. O envio de verdade ao
   Flow, com a foto como referência, só dá para conferir com a extensão e uma conta do Flow.
 

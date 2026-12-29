@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ClipboardCopy, Copy, Download, ListChecks, Loader2, P
 import { toast } from "sonner";
 
 import { looksApi, resultFileUrl, type LookItem, type PostFlow, type PostFlowFields, type PostFlowItem, type PostFlowState } from "@/lib/looks-api";
-import { QrCode } from "./qr-code";
+import { PhoneHandoff } from "./phone-handoff";
 import { card, chip, field, label, primary, quiet } from "./ui";
 
 type Panel = "videos" | "influencer" | "conteudo" | "publicacao" | "resultados";
@@ -357,13 +357,7 @@ function Publish({ flow, list, onMark, onPickVideos }: { flow: PostFlow; list: P
           </div>
         )}
       </div>
-      {/* O QR code é para quem está no computador: no celular a fila já está na mão. */}
-      <aside className={`${card} hidden flex-col items-center gap-3 p-4 text-center lg:flex`}>
-        <p className="text-sm font-medium text-white">Abrir no celular</p>
-        {link ? <QrCode value={link} label="QR code para abrir este lote no celular" /> : null}
-        <p className="text-xs leading-relaxed text-white/60">Aponte a câmera do celular. Entre no ClipGringa com o seu e-mail e o lote abre nesta fila.</p>
-        <button type="button" onClick={() => void copyText(link, "Link do lote copiado")} className={quiet}><ClipboardCopy className="size-4" /> Copiar link</button>
-      </aside>
+      <PhoneHandoff link={link} list={list} />
     </div>
   );
 }

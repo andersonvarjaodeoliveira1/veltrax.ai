@@ -316,6 +316,27 @@ test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de 
   await expect(queue.getByRole("img", { name: "QR code para abrir este lote no celular" })).toBeVisible();
   await expect(queue.getByRole("button", { name: "Copiar ID do produto (1735886902)" })).toBeVisible();
   if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-postagem-fila.png", fullPage: true });
+
+  // Levar para o celular: QR code ou cabo USB. Não há celular no teste: confere que o USB só é liberado nesta página
+  // (quem chegou pelo menu recarrega no primeiro clique) e que fechar a janela de escolha vira uma orientação.
+  const phone = queue.getByTestId("looks-phone");
+  await phone.getByRole("button", { name: "Cabo USB" }).click();
+  await expect(phone.getByText(/Só Android\./)).toBeVisible();
+  if (await page.evaluate(() => "usb" in navigator)) {
+    const allowed = () => page.evaluate(() => (document as unknown as { featurePolicy: { allowsFeature: (name: string) => boolean } }).featurePolicy.allowsFeature("usb"));
+    expect(await allowed()).toBe(false);
+    await phone.getByRole("button", { name: "Conectar o celular" }).click();
+    await expect.poll(allowed, { timeout: 20_000 }).toBe(true);
+    await expect(page.getByTestId("looks-phone-usb")).toBeVisible({ timeout: 20_000 });
+    if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-postagem-cabo.png", fullPage: true });
+    await page.evaluate(() => { (navigator as unknown as { usb: { requestDevice: () => Promise<never> } }).usb.requestDevice = () => Promise.reject(new DOMException("No device selected.", "NotFoundError")); });
+    await phone.getByRole("button", { name: "Conectar o celular" }).click();
+    await expect(phone.getByRole("alert")).toContainText("Nenhum celular escolhido.");
+  } else {
+    await expect(phone.getByText(/Este navegador não conversa com o cabo USB\./)).toBeVisible();
+  }
+  await phone.getByRole("button", { name: "QR code" }).click();
+  await expect(queue.getByRole("img", { name: "QR code para abrir este lote no celular" })).toBeVisible();
   if (process.env.FOTO_LOOKS) {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.waitForTimeout(400);

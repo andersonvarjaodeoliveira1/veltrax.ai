@@ -33,6 +33,12 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Postagem do Looks: o envio dos vídeos ao celular pelo cabo usa o WebUSB, liberado só nesta página e só
+        // para o próprio site. Vem depois da regra geral e vale no lugar dela.
+        source: "/looks/postagem",
+        headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(self)" }],
+      },
+      {
         // Textos legais: sem a ordem de "não indexar", para os verificadores da Meta lerem.
         // Vem depois da regra geral e vale no lugar dela.
         source: "/:legal(privacy|terms|data-deletion)",
