@@ -393,6 +393,12 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
   postados e não descartados (do mais antigo para o mais novo) e já abre a fila; na Galeria, o aviso "N vídeos prontos
   para postar" leva à Postagem; no cabo USB, "Como ativar a Depuração USB" abre o caminho no Android. No e2e,
   `skipTutorial` marca o passo a passo como visto.
+- **Ajustes de uso de 29/12 à noite** (pedidos do dono: "colocar um x para apagar a foto que eu anexei" e "deixa mais
+  fácil para o cliente usar"): no Fluxo, cada cartão de foto tem um X que apaga a foto depois de confirmar (ela sai da
+  Vitrine também, `looksApi.deleteProduct`; foto que está na fila de envio não mostra o X). O botão "Como usar o
+  Looks" foi para o cabeçalho da página (`PageHeader.action`), sem ocupar uma linha. No celular, com um lote de
+  postagem aberto, o cabeçalho, o aviso de construção e os links das páginas ficam escondidos (`setFocus` no
+  `useLooks`, classe `max-sm:hidden`), para o vídeo da vez e os botões caberem na primeira tela.
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
   Flow para multiplicar crédito, fazenda de celulares e robô que controla o celular para postar sozinho no TikTok.
   São formas de burlar a plataforma.

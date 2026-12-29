@@ -25,6 +25,8 @@ type LooksValue = {
   poses: string[]; togglePose: (id: string) => void; influencers: string[];
   /** Marca o produto no fluxo e abre a página do Fluxo (o botão "Gerar look" da Vitrine). */
   pickForFlow: (productId: string) => void;
+  /** Tela cheia para o trabalho no celular: esconde o cabeçalho, o aviso e os links quando um lote de postagem está aberto. */
+  setFocus: (on: boolean) => void;
 };
 const POSES_KEY = "cg-looks-poses";
 const POLICY_KEY = "cg-looks-politica-de-imagens";
@@ -121,15 +123,20 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
     return next;
   }), []);
   const pickForFlow = useCallback((productId: string) => { setPickRequest((current) => ({ id: productId, n: (current?.n ?? 0) + 1 })); router.push("/looks"); }, [router]);
+  // No celular, com um lote aberto, a fila de postagem fica no alto da tela: o que é do topo da página sai da frente.
+  const [focus, setFocus] = useState(false);
+  useEffect(() => { if (page.id !== "postagem") setFocus(false); }, [page.id]);
+  const onPhone = focus ? "max-sm:hidden" : "";
   const value = useMemo<LooksValue>(() => ({
-    products, limit, reloadProducts: () => void reloadProducts(), items, galleryError, reloadGallery: () => void reloadGallery(), poses, togglePose, influencers, pickForFlow,
+    products, limit, reloadProducts: () => void reloadProducts(), items, galleryError, reloadGallery: () => void reloadGallery(), poses, togglePose, influencers, pickForFlow, setFocus,
   }), [products, limit, reloadProducts, items, galleryError, reloadGallery, poses, togglePose, influencers, pickForFlow]);
 
   const count = (id: LookPageId) => id === "vitrine" && products ? products.length : id === "galeria" && items ? items.filter((entry) => entry.review !== "rejected").length : null;
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-8">
-      <PageHeader icon={LOOK_PAGE_ICONS[page.id]} title={`${page.title} (EM CONSTRUÇÃO)`} description={page.text} />
+      <PageHeader icon={LOOK_PAGE_ICONS[page.id]} title={`${page.title} (EM CONSTRUÇÃO)`} description={page.text} className={onPhone}
+        action={allowed ? <button type="button" onClick={() => setGuide(true)} className={quiet}><BookOpen className="size-4" /> Como usar o Looks</button> : undefined} />
       {accessError ? <p className="rounded-[14px] border border-[#E5484D]/30 bg-[#E5484D]/10 p-4 text-sm text-white/85">Não consegui conferir o acesso agora: {accessError}</p>
         : !access ? <div className={`${card} h-40 animate-pulse`} aria-label="Carregando" />
         : !allowed ? <p className={`${card} p-5 text-sm leading-relaxed text-white/80`} data-testid="looks-closed">Esta tela está em teste: por enquanto só o administrador usa.</p>
@@ -137,13 +144,10 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
           <LooksContext.Provider value={value}>
             <div className="space-y-5" data-testid="looks-studio">
               {!policyOk ? <PolicyNotice onAccept={acceptPolicy} /> : null}
-              <TestNotice access={access} onChanged={setAccess} />
-              <div className="flex justify-end">
-                <button type="button" onClick={() => setGuide(true)} className={quiet}><BookOpen className="size-4" /> Como usar o Looks</button>
-              </div>
+              <div className={onPhone}><TestNotice access={access} onChanged={setAccess} /></div>
               <LooksGuide open={guide} onClose={closeGuide} onGo={(href) => router.push(href)} />
               {/* No celular o menu lateral não aparece: as páginas do Looks ficam aqui. */}
-              <nav aria-label="Páginas do Looks com IA" className="flex flex-wrap gap-1 md:hidden">
+              <nav aria-label="Páginas do Looks com IA" className={`flex flex-wrap gap-1 md:hidden ${onPhone}`}>
                 {LOOK_PAGES.map((item) => (
                   <Link key={item.id} href={item.href} aria-current={item.id === page.id ? "page" : undefined} className={`${chip(item.id === page.id)} inline-flex items-center`}>
                     {item.name}{count(item.id) !== null ? <span aria-hidden className="ml-1.5 text-white/50">{count(item.id)}</span> : null}

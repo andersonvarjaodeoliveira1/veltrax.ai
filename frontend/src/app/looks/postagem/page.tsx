@@ -7,6 +7,6 @@ import { useLooks } from "@/components/app/looks/looks-frame";
 
 export default function LooksPostingPage() {
   const router = useRouter();
-  const { items, reloadGallery } = useLooks();
-  return <PostFlows items={items} onGalleryChanged={reloadGallery} onOpenGallery={() => router.push("/looks/galeria")} />;
+  const { items, reloadGallery, setFocus } = useLooks();
+  return <PostFlows items={items} onGalleryChanged={reloadGallery} onOpenGallery={() => router.push("/looks/galeria")} onFocus={setFocus} />;
 }

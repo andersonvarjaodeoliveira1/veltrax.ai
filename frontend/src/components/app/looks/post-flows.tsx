@@ -30,7 +30,7 @@ async function copyText(text: string, done: string) {
  * Fluxos de postagem (pedido do dono em 29/12): um lote com os vídeos prontos de uma influencer, a legenda e a fila
  * para postar pelo celular. Quem posta é a pessoa, com um toque por vídeo; a tela só organiza e marca o que já foi.
  */
-export function PostFlows({ items, onGalleryChanged, onOpenGallery }: { items: LookItem[] | null; onGalleryChanged: () => void; onOpenGallery: () => void }) {
+export function PostFlows({ items, onGalleryChanged, onOpenGallery, onFocus }: { items: LookItem[] | null; onGalleryChanged: () => void; onOpenGallery: () => void; onFocus?: (on: boolean) => void }) {
   const [flows, setFlows] = useState<PostFlow[] | null>(null);
   const [error, setError] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -41,6 +41,8 @@ export function PostFlows({ items, onGalleryChanged, onOpenGallery }: { items: L
     try { setFlows((await looksApi.postFlows()).flows); setError(""); } catch (e) { setError((e as Error).message); setFlows((current) => current ?? []); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  // Com um lote aberto, a página dá a tela inteira para a fila no celular.
+  useEffect(() => { onFocus?.(Boolean(openId)); return () => onFocus?.(false); }, [openId, onFocus]);
   // O QR code do celular abre o lote direto pelo endereço.
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("fluxo");
