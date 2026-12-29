@@ -22,7 +22,6 @@ import { useTokenBalance } from "@/hooks/use-token-balance";
 import { useFlowConnection } from "@/hooks/use-flow-connection";
 import { radarAllowed } from "@/lib/radar";
 import { LOOKS_GROUP, LOOK_PAGES } from "@/lib/look-pages";
-import { LOOKS_ACCESS_EVENT, looksAccess } from "@/lib/looks-api";
 import { LOOK_PAGE_ICONS } from "@/components/app/looks/icons";
 import { ADMIN_WHATSAPP_URL } from "@/lib/token-balance";
 import { formatBillingPlanName } from "@/lib/billing-plans";
@@ -57,8 +56,8 @@ const NAV: NavItem[] = [
   { href: "/ofertas", label: "Ofertas", icon: Tag, match: (p) => p.startsWith("/ofertas") },
   { href: "/juntar-videos", label: "Juntar vídeos", icon: Film, match: (p) => p.startsWith("/juntar-videos") },
   { href: "/minhas-apis", label: "Minhas APIs", icon: KeyRound, match: (p) => p.startsWith("/minhas-apis") },
-  { href: "/relatorio", label: "Relatório e indicação", sub: "Seu mês, indique e ganhe e equipe", icon: BarChart3, match: (p) => p.startsWith("/relatorio") },
-  { href: "/radio", label: "Rádio", sub: "Enquanto os cortes ficam prontos", icon: Radio, match: (p) => p.startsWith("/radio") },
+  { href: "/relatorio", label: "Relatório e indicação", icon: BarChart3, match: (p) => p.startsWith("/relatorio") },
+  { href: "/radio", label: "Rádio", icon: Radio, match: (p) => p.startsWith("/radio") },
   { href: WHATSAPP_URL, label: "API e Flow", group: "Comprar", icon: ShoppingCart, match: () => false, external: true },
   { href: ADMIN_WHATSAPP_URL, label: "Mais tokens", icon: Coins, match: () => false, external: true },
   { href: PLAN_WHATSAPP_URL, label: "Assinar um plano", icon: MessageCircle, match: () => false, external: true },
@@ -70,9 +69,9 @@ const LOOK_ITEMS: NavItem[] = LOOK_PAGES.map((page) => ({
   href: page.href, label: page.name, sub: LOOKS_GROUP, icon: LOOK_PAGE_ICONS[page.id],
   match: (p: string) => (page.href === "/looks" ? p === "/looks" : p.startsWith(page.href)),
 }));
-const LOOKS_MOBILE: NavItem = { href: "/looks", label: LOOKS_GROUP, icon: Shirt, badge: "TESTE", match: (p) => p.startsWith("/looks") };
+const LOOKS_MOBILE: NavItem = { href: "/looks", label: LOOKS_GROUP, icon: Shirt, badge: "EM CONSTRUÇÃO", match: (p) => p.startsWith("/looks") };
 // O ícone e o selo do título de cada grupo recuado do menu (sem entrada aqui, a tesoura dos cortes).
-const SUB_HEAD: Record<string, { icon: typeof Film; badge?: string }> = { [LOOKS_GROUP]: { icon: Shirt, badge: "TESTE" } };
+const SUB_HEAD: Record<string, { icon: typeof Film; badge?: string }> = { [LOOKS_GROUP]: { icon: Shirt, badge: "EM CONSTRUÇÃO" } };
 /** O menu do membro, com o Looks depois do bloco de cortes e o Radar depois de Juntar vídeos, quando liberados. */
 const memberNav = (looks: boolean, radar: NavItem | null): NavItem[] => NAV.flatMap((item) =>
   item.href === DOWNLOADER_HD_URL && looks ? [item, ...LOOK_ITEMS] : item.href === "/juntar-videos" && radar ? [item, radar] : [item]);
@@ -138,28 +137,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     void radarAllowed().then((ok) => { if (alive) setRadarOpen(ok); });
     return () => { alive = false; };
   }, [userId, admin]);
-  // Looks com IA (teste): o administrador sempre vê; o membro, só depois que o administrador libera na própria tela.
-  const [looksOpen, setLooksOpen] = useState(false);
-  useEffect(() => {
-    if (!userId) return;
-    let alive = true;
-    const read = () => void looksAccess().then((access) => { if (alive) setLooksOpen(access.open); });
-    read();
-    window.addEventListener(LOOKS_ACCESS_EVENT, read);
-    return () => { alive = false; window.removeEventListener(LOOKS_ACCESS_EVENT, read); };
-  }, [userId]);
   const radarItem: NavItem = { href: "/radar", label: "Radar de formatos", sub: "Vídeos curtos em alta", icon: Radar, badge: "BETA", match: (p: string) => p.startsWith("/radar") };
-  // Liberado, o Looks fica no mesmo lugar para todos; em teste, só o administrador vê, junto das telas dele.
+  // Looks com IA está em construção e aparece para todos os membros (antes ficava só para o administrador).
   const items: NavItem[] = admin ? [
-    ...memberNav(looksOpen, null),
+    ...memberNav(true, null),
     { href: "/novidades", label: "Novas funções", sub: "Área de teste", group: "Administração", icon: FlaskConical, badge: "NOVO", match: (p: string) => p.startsWith("/novidades") },
     { ...radarItem, group: "Administração" },
     { href: "/clipspy", label: "ClipSpy", sub: "Radar de vencedores", group: "Administração", icon: Search, badge: "BETA", match: (p: string) => p.startsWith("/clipspy") },
-    ...(looksOpen ? [] : LOOK_ITEMS),
-    { href: "/facebook", label: "Facebook", icon: Megaphone, badge: "EM CONSTRUÇÃO", match: (p: string) => p.startsWith("/facebook") },
-    { href: "/admin", label: "Admin", group: "Administração", icon: Shield, match: (p: string) => p.startsWith("/admin") },
-  ] : memberNav(looksOpen, radarOpen ? radarItem : null);
-  const mobileItems = looksOpen || admin ? [...NAV.slice(0, 2), LOOKS_MOBILE, ...NAV.slice(2)] : NAV;
+    { href: "/facebook", label: "Facebook", icon: Megaphone, badge: "EM CONSTRUÇÃO", match: (p) => p.startsWith("/facebook") },
+    { href: "/admin", label: "Admin", group: "Administração", icon: Shield, match: (p) => p.startsWith("/admin") },
+  ] : memberNav(true, radarOpen ? radarItem : null);
+  const mobileItems = [...NAV.slice(0, 2), LOOKS_MOBILE, ...NAV.slice(2)];
 
   return (
     <div data-app-shell={user ? "" : undefined} className={cn(user && "flex min-h-dvh bg-canvas")}>
