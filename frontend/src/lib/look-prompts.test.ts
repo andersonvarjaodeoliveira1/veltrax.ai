@@ -93,4 +93,11 @@ describe("nome do produto a partir do arquivo", () => {
     expect(list[0]).toMatchObject({ id: "mine-m1", group: "Meus modelos", photo: "data:image/jpeg;base64,AAAA" });
     expect(list.find((item) => item.id === "p-camila")?.photo).toBe("/influencers/presets/p-camila.jpg");
   });
+
+  it("modelo pronto guardado em Meus modelos sem foto usa a foto do modelo pronto", async () => {
+    const { PRESET_MODELS } = await import("./influencer-presets");
+    const preset = PRESET_MODELS[0];
+    const list = lookPersonas([{ id: preset.id, ...preset.model, faces: [] }]);
+    expect(list[0]).toMatchObject({ id: `mine-${preset.id}`, group: "Meus modelos", photo: preset.photo });
+  });
 });

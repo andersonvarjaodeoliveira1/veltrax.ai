@@ -57,9 +57,16 @@ export type LookProductInfo = { id: string; name: string; look: string };
 export type FlowChoice = { name: string; needle: string };
 
 /** Influencers que podem vestir o look: as que a pessoa guardou em "Meus modelos" e as prontas do Avatar influencer. */
+/** Foto de "Meus modelos": a que a pessoa guardou; um modelo pronto guardado sem foto usa a foto do modelo pronto de mesmo id ou nome. */
+function myModelPhoto(model: MyModel): string | undefined {
+  if (model.faces?.[0]) return model.faces[0];
+  const name = (model.name || "").trim().toLowerCase();
+  return PRESET_MODELS.find((preset) => preset.id === model.id || (name && preset.name.trim().toLowerCase() === name))?.photo;
+}
+
 export function lookPersonas(mine: MyModel[]): LookPersona[] {
   return [
-    ...mine.filter((model) => model.persona?.look).map((model) => ({ id: `mine-${model.id}`, name: model.name || model.persona.name || "Meu modelo", look: model.persona.look, setting: model.persona.setting || "", group: "Meus modelos" as const, photo: model.faces?.[0] || undefined })),
+    ...mine.filter((model) => model.persona?.look).map((model) => ({ id: `mine-${model.id}`, name: model.name || model.persona.name || "Meu modelo", look: model.persona.look, setting: model.persona.setting || "", group: "Meus modelos" as const, photo: myModelPhoto(model) })),
     ...PRESET_MODELS.map((preset) => ({ id: preset.id, name: preset.name, look: preset.model.persona.look, setting: preset.model.persona.setting || "", group: "Prontas" as const, photo: preset.photo })),
   ];
 }
