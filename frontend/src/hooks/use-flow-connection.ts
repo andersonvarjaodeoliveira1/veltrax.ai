@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import { flowHomeUrl, rememberFlowAuthuser } from "@/lib/flow-url";
 
-export type FlowAccount = { plan: string | null; credits: number | null; seenAt: number | null; version?: string | null; flowTabs?: number | null };
+export type FlowAccount = { plan: string | null; credits: number | null; seenAt: number | null; version?: string | null; flowTabs?: number | null; email?: string | null };
 /** unknown = ainda checando · no-extension = extensão não encontrada · logged-out = Flow aberto sem login · connected = conta conectada */
 export type FlowState = "unknown" | "no-extension" | "logged-out" | "connected";
 
@@ -48,7 +48,7 @@ async function announceRotation(reply: Response, remember: (id: string) => boole
 export function useFlowConnection(enabled: boolean, report = true) {
   const [state, setState] = useState<FlowState>("unknown");
   const [account, setAccount] = useState<FlowAccount>({ plan: null, credits: null, seenAt: null });
-  const last = useRef<{ state: FlowState; sentAt: number }>({ state: "unknown", sentAt: 0 });
+  const last = useRef<{ state: FlowState; sentAt: number; credits: number | null }>({ state: "unknown", sentAt: 0, credits: null });
   const announced = useRef<string>("");
 
   useEffect(() => {
@@ -68,14 +68,20 @@ export function useFlowConnection(enabled: boolean, report = true) {
       } else if (!connected && previous === "connected") {
         toast.error(next === "logged-out" ? "A conta do Flow foi desconectada. Entre de novo no Flow." : "Não encontrei a extensão do Flow. Confira se ela está ligada no Chrome.");
       }
-      // Avisa o servidor (Admin) quando conecta, quando desconecta e, enquanto conectada, de tempos em tempos.
+      // Avisa o servidor quando conecta, quando desconecta, de tempos em tempos e na hora em que os
+      // créditos zeram (ou voltam, depois da troca de conta), para a vez passar assim que o limite chega.
       const disconnected = previous === "connected" && !connected;
       const due = connected && Date.now() - last.current.sentAt > SENT_EVERY_MS;
-      if ((connected && previous !== "connected") || disconnected || due) {
+      const before = last.current.credits;
+      const now = typeof info.credits === "number" ? info.credits : null;
+      const zeroed = connected && now === 0 && before !== 0;
+      const topped = connected && before === 0 && now !== null && now > 0;
+      last.current.credits = now;
+      if ((connected && previous !== "connected") || disconnected || due || zeroed || topped) {
         void fetch("/api/flow/status", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ connected, plan: info.plan, credits: info.credits }),
+          body: JSON.stringify({ connected, plan: info.plan, credits: info.credits, account_email: info.email || null }),
         })
           .then((reply) =>
             announceRotation(reply, (id) => {
@@ -94,7 +100,7 @@ export function useFlowConnection(enabled: boolean, report = true) {
       if ((event.origin && event.origin !== window.location.origin) || !event.data || event.data.source !== "clipgringa-flow" || event.data.type !== "status") return;
       answered = true;
       const d = event.data;
-      const info: FlowAccount = { plan: d.plan ?? null, credits: typeof d.credits === "number" ? d.credits : null, seenAt: d.seenAt ?? null, version: typeof d.version === "string" ? d.version : null, flowTabs: typeof d.flowTabs === "number" ? d.flowTabs : null };
+      const info: FlowAccount = { plan: d.plan ?? null, credits: typeof d.credits === "number" ? d.credits : null, seenAt: d.seenAt ?? null, version: typeof d.version === "string" ? d.version : null, flowTabs: typeof d.flowTabs === "number" ? d.flowTabs : null, email: typeof d.email === "string" ? d.email : null };
       // desconectada só quando a extensão leu um sinal claro de login pendente; sem leitura ainda = conectada
       apply(d.loggedIn === false ? "logged-out" : "connected", info);
     };

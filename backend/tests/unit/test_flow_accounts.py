@@ -303,3 +303,41 @@ def test_http_authuser_can_be_added_and_patched(client):
 
     assert client.patch(f"/flow/accounts/{account_id}", json={"authuser": 12}, headers=headers).status_code == 422
     assert client.patch(f"/flow/accounts/{account_id}", json={}, headers=headers).status_code == 400
+
+@pytest.mark.asyncio
+async def test_email_from_flow_puts_reading_on_the_right_account_and_stops_the_cascade(db):
+    service = FlowAccountsService(db)
+    a = await service.add_account("u1", "A", "conta.a@exemplo.com")
+    b = await service.add_account("u1", "B", "conta.b@exemplo.com")
+    c = await service.add_account("u1", "C", "conta.c@exemplo.com")
+
+    # Flow aberto na conta A, que acabou: a leitura zera A e passa a vez para B.
+    status = await service.report_status("u1", connected=True, credits=0, account_email="Conta.A@Exemplo.com")
+    assert status == {"ok": True, "active_id": b["id"], "switched": True}
+
+    # O navegador ainda está na conta A: nova leitura zerada não pode zerar B nem girar de novo.
+    status = await service.report_status("u1", connected=True, credits=0, account_email="conta.a@exemplo.com")
+    assert status == {"ok": True, "active_id": b["id"], "switched": False}
+    rows = {row["label"]: row for row in (await service.list_accounts("u1"))["accounts"]}
+    assert rows["A"]["credits"] == 0 and rows["B"]["credits"] is None and rows["C"]["credits"] is None
+    assert rows["B"]["active"] is True
+
+    # O membro troca para a conta B no Flow: a leitura com créditos registra o saldo de B.
+    status = await service.report_status("u1", connected=True, credits=120, account_email="conta.b@exemplo.com")
+    assert status == {"ok": True, "active_id": b["id"], "switched": False}
+    rows = {row["label"]: row for row in (await service.list_accounts("u1"))["accounts"]}
+    assert rows["B"]["credits"] == 120
+
+    # B zera com o Flow nela: passa para C.
+    status = await service.report_status("u1", connected=True, credits=0, account_email="conta.b@exemplo.com")
+    assert status == {"ok": True, "active_id": c["id"], "switched": True}
+
+
+@pytest.mark.asyncio
+async def test_email_de_conta_desconhecida_cai_na_ativa(db):
+    service = FlowAccountsService(db)
+    await service.add_account("u1", "A", "conta.a@exemplo.com")
+    status = await service.report_status("u1", connected=True, credits=7, account_email="outra@gmail.com")
+    assert status["switched"] is False
+    summary = await service.list_accounts("u1")
+    assert summary["accounts"][0]["credits"] == 7

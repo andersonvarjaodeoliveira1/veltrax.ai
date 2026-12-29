@@ -103,6 +103,8 @@ class FlowStatus(BaseModel):
     credits: int | None = Field(default=None, ge=0, le=10_000_000)
     # Conta do Flow a que este aviso se refere; sem ele, vale a conta ativa.
     account_id: str | None = Field(default=None, max_length=36)
+    # E-mail da conta Google aberta no Flow (lido pela extensão), para lançar o saldo na conta certa.
+    account_email: str | None = Field(default=None, max_length=255)
 
 
 @flow_router.post("/status")
@@ -134,6 +136,7 @@ async def save_flow_status(body: FlowStatus, request: Request, db: AsyncSession 
         plan=body.plan,
         credits=body.credits,
         account_id=body.account_id,
+        account_email=body.account_email,
     )
     await db.commit()
     return status

@@ -31,6 +31,10 @@
 
     let plan = null;
     let credits = null;
+    let email = null;
+    const badge = document.querySelector('[aria-label*="Conta do Google"], [aria-label*="Google Account"]');
+    const emailMatch = String((badge && badge.getAttribute("aria-label")) || "").match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    if (loggedIn && emailMatch) email = emailMatch[0].toLowerCase();
     if (loggedIn) {
       for (const t of texts) {
         if (plan === null) {
@@ -44,7 +48,7 @@
         if (plan !== null && credits !== null) break;
       }
     }
-    return { loggedIn, plan, credits, seenAt: Date.now() };
+    return { loggedIn, plan, credits, email, seenAt: Date.now() };
   }
 
   async function save() {
@@ -53,7 +57,7 @@
       const now = read();
       const old = (await chrome.storage.local.get(KEY))[KEY] || {};
       // mantém o último plano/saldo lido quando a leitura atual não achou na tela
-      await chrome.storage.local.set({ [KEY]: { ...now, plan: now.plan || (now.loggedIn ? old.plan || null : null), credits: now.credits !== null ? now.credits : (now.loggedIn ? old.credits ?? null : null) } });
+      await chrome.storage.local.set({ [KEY]: { ...now, plan: now.plan || (now.loggedIn ? old.plan || null : null), credits: now.credits !== null ? now.credits : (now.loggedIn ? old.credits ?? null : null), email: now.email || (now.loggedIn ? old.email || null : null) } });
     } catch (_e) { /* extensão recarregada: ignora */ }
   }
 

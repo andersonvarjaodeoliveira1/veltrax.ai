@@ -91,4 +91,36 @@ describe("useFlowConnection avisa a troca de conta do Flow", () => {
     expect(fetchMock).not.toHaveBeenCalledWith("/api/flow/accounts", expect.anything());
     unmount();
   });
+
+  it("manda o e-mail lido no Flow e avisa o servidor na hora em que os créditos zeram", async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (url === "/api/flow/status") return Promise.resolve(json({ ok: true, active_id: "acc-a", switched: false }));
+      return Promise.resolve(json({ accounts: [], active_id: null, needs_switch: false }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const posts = () => fetchMock.mock.calls.filter((call) => call[0] === "/api/flow/status") as unknown as [string, { body: string }][];
+    const { unmount } = renderHook(() => useFlowConnection(true));
+    await act(async () => {
+      sayFlow({ loggedIn: true, plan: "Ultra", credits: 10, email: "conta.a@exemplo.com" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0][1].body).toContain('"account_email":"conta.a@exemplo.com"');
+    // Os créditos zeraram: avisa na hora, sem esperar os 5 minutos.
+    await act(async () => {
+      sayFlow({ loggedIn: true, plan: "Ultra", credits: 0, email: "conta.a@exemplo.com" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1][1].body).toContain('"credits":0');
+    // Leitura repetida com zero não gera outro envio.
+    await act(async () => {
+      sayFlow({ loggedIn: true, plan: "Ultra", credits: 0, email: "conta.a@exemplo.com" });
+      await Promise.resolve();
+    });
+    expect(posts()).toHaveLength(2);
+    unmount();
+  });
 });
