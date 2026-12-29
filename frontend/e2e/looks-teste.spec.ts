@@ -45,7 +45,7 @@ test("administrador: guarda o produto na vitrine, monta o fluxo, e a galeria mar
   // No menu, o Looks é um grupo próprio com o selo de teste e uma página para cada parte.
   const menu = page.getByRole("navigation", { name: "Navegação principal" });
   await expect(menu.getByText("Looks com IA")).toBeVisible();
-  await expect(menu.getByText("EM CONSTRUÇÃO", { exact: true })).toBeVisible();
+  await expect(menu.getByText("EM CONSTRUÇÃO", { exact: true }).first()).toBeVisible();
   for (const [name, href] of [["Fluxo", "/looks"], ["Vitrine", "/looks/vitrine"], ["Prompts", "/looks/prompts"], ["Galeria", "/looks/galeria"]]) {
     await expect(menu.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
   }
