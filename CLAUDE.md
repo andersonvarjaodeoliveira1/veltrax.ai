@@ -315,7 +315,8 @@ Pedido do dono em 20/12, a partir de um aplicativo de afiliado de TikTok Shop qu
 produtos uma vez, escolher a influencer e as poses e mandar tudo ao Google Flow, e depois saber o que já foi postado.
 Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do teste.
 
-- **Páginas separadas:** `/looks` (Fluxo), `/looks/vitrine`, `/looks/prompts`, `/looks/galeria` (`lib/look-pages.ts`).
+- **Páginas separadas:** `/looks` (Fluxo), `/looks/vitrine`, `/looks/prompts`, `/looks/galeria` e, desde 29/12,
+  `/looks/postagem` (`lib/look-pages.ts`).
   No menu é o grupo "Looks com IA" com o selo TESTE e um item por página (`LOOK_ITEMS` e `SUB_HEAD` no `app-shell`).
   A moldura `LooksFrame` (`components/app/looks/looks-frame.tsx`, montada no `app/looks/layout.tsx`) confere o acesso,
   guarda o que as páginas dividem (`useLooks`: vitrine, galeria, poses marcadas) e mantém o Fluxo montado (escondido
@@ -355,9 +356,29 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
 - **Galeria** (`look-gallery.tsx`, `GET /looks/gallery`): os arquivos de `flow_videos` cujo pacote é de um envio desta
   tela, com produto, influencer, "Postado / Não postado" (`flow_videos.posted_at`) e "Comparar e aprovar"
   (`flow_videos.review`: `approved`, `rejected` ou vazio), que mostra a foto do produto ao lado do resultado.
+- **Corte simples** (pedido do dono em 29/12, a partir dos stories do AutoFlow): botão "Cortar" em cada vídeo da
+  Galeria abre a janela `VideoCutter` (`video-cutter.tsx`). A linha do tempo é uma lista de pedaços do vídeo original
+  (`lib/video-cut.ts`): "Dividir aqui" parte o pedaço debaixo da agulha, "Apagar pedaço" tira o pedaço escolhido,
+  "Desfazer" volta um passo. A agulha anda com o mouse, o dedo ou as setas (Shift anda 1 s). "Salvar corte" chama
+  `POST /looks/gallery/{id}/cut` com os pedaços que ficam (`keep`); o servidor (`look_cut.py`, ffmpeg, corte seco, sem
+  transição) grava um resultado novo no mesmo pacote, com `_corte` no nome e `flow_videos.cut_from` apontando para o
+  original. O original continua na galeria, a menos que a pessoa marque "Apagar o vídeo original depois de salvar"
+  (`replace`), e aí os lotes de postagem passam a apontar para o corte. Um corte por conta de cada vez, vídeo de até
+  5 minutos, pedaço mínimo de 0,2 s.
+- **Fluxos de postagem** (29/12, `post-flows.tsx`, tabela `look_post_flows`, rotas `/looks/posts`): um lote com os
+  vídeos prontos (escolhidos da Galeria, na ordem do toque), a influencer (conta) e a legenda. As etapas aparecem como
+  cartões (Vídeos, Influencer, Conteúdo, Publicação, Resultados). A Publicação é uma fila de um vídeo por vez, com
+  "Compartilhar vídeo" (compartilhamento do próprio celular, quando o navegador tem), "Baixar vídeo", "Copiar
+  legenda", "Copiar ID do produto" e "Postei, próximo" (marca `flow_videos.posted_at`, o mesmo "postado" da Galeria).
+  No computador aparece o QR code (`qr-code.tsx`, desenhado no navegador com `qrcode-generator`) com o endereço
+  `/looks/postagem?fluxo=<id>`, que abre o lote no celular depois do login. A situação do lote sai da contagem:
+  sem vídeos, pronto para postar, em andamento, concluído. Quem posta é a pessoa: o site não controla o celular nem
+  o aplicativo do TikTok.
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
-  Flow para multiplicar crédito e fazenda de celulares. São formas de burlar a plataforma.
+  Flow para multiplicar crédito, fazenda de celulares e robô que controla o celular para postar sozinho no TikTok.
+  São formas de burlar a plataforma.
 - Testes: `tests/unit/test_looks.py`, `look-flow.test.tsx` (a fila), `looks-frame.test.tsx` (páginas e liberação),
+  `video-cut.test.ts`, `video-cutter.test.tsx`, `post-flows.test.tsx`,
   `e2e/looks-teste.spec.ts`. O envio de verdade ao
   Flow, com a foto como referência, só dá para conferir com a extensão e uma conta do Flow.
 

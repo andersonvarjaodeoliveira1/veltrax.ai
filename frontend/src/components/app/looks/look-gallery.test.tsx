@@ -68,3 +68,20 @@ it("vazio leva ao fluxo, e erro de carga aparece em português", () => {
   render(<LookGallery items={null} error="Sem conexão com o servidor." onChanged={onChanged} onOpenFlow={openFlow} />);
   expect(screen.getByText(/Não consegui carregar a galeria: Sem conexão com o servidor\./)).toBeInTheDocument();
 });
+
+it("o vídeo tem o botão Cortar, que abre a janela de corte; imagem e descartado não têm", () => {
+  render(<LookGallery items={[item("a"), item("b", { cut: true })]} error="" onChanged={onChanged} onOpenFlow={() => undefined} />);
+  const cards = screen.getAllByTestId("looks-result");
+  expect(within(cards[1]).getByText(/, cortado$/)).toBeInTheDocument();
+  fireEvent.click(within(cards[0]).getByRole("button", { name: "Cortar" }));
+  expect(screen.getByTestId("looks-cutter")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Dividir aqui" })).toBeInTheDocument();
+  cleanup();
+
+  render(<LookGallery items={items} error="" onChanged={onChanged} onOpenFlow={() => undefined} />);
+  fireEvent.click(screen.getByRole("button", { name: "Imagens" }));
+  expect(screen.queryByRole("button", { name: "Cortar" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Vídeos" }));
+  fireEvent.click(screen.getByRole("button", { name: "Descartados" }));
+  expect(screen.queryByRole("button", { name: "Cortar" })).toBeNull();
+});

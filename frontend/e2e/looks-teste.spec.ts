@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -14,7 +15,7 @@ const prisma = new PrismaClient();
 const PHOTO = path.join(process.cwd(), "public", "influencers", "presets", "p-camila.jpg");
 
 async function cleanUp() {
-  for (const table of ["look_runs", "look_products"]) await prisma.$executeRawUnsafe(`DELETE FROM ${table}`);
+  for (const table of ["look_runs", "look_products", "look_post_flows"]) await prisma.$executeRawUnsafe(`DELETE FROM ${table}`);
   await prisma.$executeRawUnsafe("DELETE FROM flow_videos WHERE package LIKE 'Look %'");
   await prisma.$executeRawUnsafe("UPDATE looks_state SET audience = 'admin' WHERE id = 1");
 }
@@ -46,7 +47,7 @@ test("administrador: guarda o produto na vitrine, monta o fluxo, e a galeria mar
   const menu = page.getByRole("navigation", { name: "Navegação principal" });
   await expect(menu.getByText("Looks com IA")).toBeVisible();
   await expect(menu.getByText("EM CONSTRUÇÃO", { exact: true }).first()).toBeVisible();
-  for (const [name, href] of [["Fluxo", "/looks"], ["Vitrine", "/looks/vitrine"], ["Prompts", "/looks/prompts"], ["Galeria", "/looks/galeria"]]) {
+  for (const [name, href] of [["Fluxo", "/looks"], ["Vitrine", "/looks/vitrine"], ["Prompts", "/looks/prompts"], ["Galeria", "/looks/galeria"], ["Postagem", "/looks/postagem"]]) {
     await expect(menu.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
   }
   await expect(menu.getByRole("link", { name: "Fluxo", exact: true })).toHaveAttribute("aria-current", "page");
@@ -221,4 +222,120 @@ test("caminho curto: solta a foto no fluxo e envia, sem passar pela Vitrine nem 
     await page.setViewportSize({ width: 390, height: 800 });
     await page.screenshot({ path: "/tmp/looks-facil-celular.png", fullPage: true });
   }
+});
+
+// Corte simples e fluxo de postagem (29/12). O resultado entra pelo banco, como a extensão deixaria.
+// Com CORTE_PELA_TELA=1 (Chrome de verdade, que toca MP4) o corte vai pela linha do tempo; com ffmpeg na máquina, pela API;
+// sem ffmpeg (o e2e do CI), o corte entra pelo banco e o teste segue para a postagem. O corte em si é coberto pelo pytest.
+test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de postagem", async ({ page }) => {
+  await cleanUp();
+  let hasFfmpeg = true;
+  try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); } catch { hasFfmpeg = false; }
+  let source = PHOTO;
+  if (hasFfmpeg) {
+    source = path.resolve("test-results/looks-corte.mp4");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=360x640:rate=24:duration=6", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", source]);
+  }
+  const users = await prisma.$queryRawUnsafe<{ id: string }[]>(`SELECT id FROM users WHERE email = '${seed.admin.email}'`);
+  const userId = users[0].id;
+  const videoId = "0c0ffee0-0000-4000-8000-00000000c0de";
+  await prisma.$executeRawUnsafe(`INSERT INTO look_products (id, user_id, name, code, path, size) VALUES ('0c0ffee0-0000-4000-8000-0000000000aa', '${userId}', 'Ventilador de mesa', '1735886902', '${PHOTO}', 4096)`);
+  await prisma.$executeRawUnsafe(`INSERT INTO look_runs (id, user_id, product_id, influencer, package, poses) VALUES ('0c0ffee0-0000-4000-8000-0000000000bb', '${userId}', '0c0ffee0-0000-4000-8000-0000000000aa', 'Lari', 'Look e2ecorte Ventilador de mesa com Lari', '[]')`);
+  await prisma.$executeRawUnsafe(`INSERT INTO flow_videos (id, user_id, package, file, path, size) VALUES ('${videoId}', '${userId}', 'Look e2ecorte Ventilador de mesa com Lari', 'Look_e2ecorte_V1.mp4', '${source}', ${fs.statSync(source).size})`);
+
+  await skipTutorial(page);
+  await signIn(page, seed.admin.email, seed.admin.password);
+  await page.goto("/looks/galeria");
+  const gallery = page.getByTestId("looks-gallery");
+  const results = gallery.getByTestId("looks-result");
+  await expect(results).toHaveCount(1, { timeout: 20_000 });
+  await results.getByRole("button", { name: "Cortar" }).click();
+  const cutter = page.getByTestId("looks-cutter");
+  await expect(cutter.getByRole("heading", { name: "Cortar vídeo" })).toBeVisible();
+  if (process.env.CORTE_PELA_TELA && hasFfmpeg) {
+    await expect(cutter.getByTestId("looks-cutter-clock")).toHaveText("00:00,0 / 6,0", { timeout: 20_000 });
+    const line = cutter.getByRole("slider", { name: "Posição no vídeo" });
+    await line.focus();
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowRight");
+    await cutter.getByRole("button", { name: "Dividir aqui" }).click();
+    await line.focus();
+    for (let i = 0; i < 2; i++) await page.keyboard.press("Shift+ArrowRight");
+    await cutter.getByRole("button", { name: "Dividir aqui" }).click();
+    await expect(cutter.getByTestId("looks-cutter-piece")).toHaveCount(3);
+    if (process.env.FOTO_LOOKS) { await page.waitForTimeout(1500); await page.screenshot({ path: "/tmp/looks-corte.png" }); }
+    await cutter.getByRole("button", { name: "Apagar pedaço" }).click();
+    await expect(cutter.getByTestId("looks-cutter-clock")).toHaveText("00:04,0 / 4,0");
+    await cutter.getByRole("button", { name: "Salvar corte" }).click();
+    await expect(page.getByText("Corte salvo na galeria, ao lado do original")).toBeVisible({ timeout: 30_000 });
+  } else {
+    await cutter.getByRole("button", { name: "Cancelar" }).click();
+    if (hasFfmpeg) {
+      const cut = await callApi(page, "POST", `/api/looks/gallery/${videoId}/cut`, { keep: [[0, 4]] });
+      expect(cut.status).toBe(200);
+    } else {
+      await prisma.$executeRawUnsafe(`INSERT INTO flow_videos (id, user_id, package, file, path, size, cut_from) VALUES ('0c0ffee0-0000-4000-8000-00000000c0df', '${userId}', 'Look e2ecorte Ventilador de mesa com Lari', 'Look_e2ecorte_V1_corte.mp4', '${PHOTO}', 4096, '${videoId}')`);
+    }
+    await page.reload();
+  }
+  await expect(results).toHaveCount(2, { timeout: 20_000 });
+  await expect(gallery.getByText(/, cortado$/)).toBeVisible();
+  const cuts = await prisma.$queryRawUnsafe<{ id: string; file: string; path: string }[]>(`SELECT id, file, path FROM flow_videos WHERE cut_from = '${videoId}' AND deleted_at IS NULL`);
+  expect(cuts).toHaveLength(1);
+  expect(cuts[0].file).toBe("Look_e2ecorte_V1_corte.mp4");
+  if (hasFfmpeg) {
+    // o servidor de teste guarda o caminho a partir da pasta dele
+    const cutFile = [cuts[0].path, path.resolve("..", "backend", cuts[0].path), path.resolve("..", cuts[0].path)].find((file) => fs.existsSync(file)) ?? cuts[0].path;
+    const seconds = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", cutFile]).toString().trim());
+    expect(Math.abs(seconds - 4)).toBeLessThan(0.4);
+  }
+
+  // Fluxo de postagem: lote com o vídeo cortado, legenda e a fila para postar
+  const menu = page.getByRole("navigation", { name: "Navegação principal" });
+  await menu.getByRole("link", { name: "Postagem", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Fluxos de postagem (EM CONSTRUÇÃO)" })).toBeVisible();
+  await expect(page.getByText("Nenhum fluxo ainda")).toBeVisible();
+  await page.getByRole("button", { name: "Criar fluxo" }).click();
+  const editor = page.getByTestId("looks-post-editor");
+  const picker = editor.getByTestId("looks-post-videos");
+  await expect(picker.getByRole("button", { name: /^Pôr no lote/ })).toHaveCount(2);
+  await picker.getByRole("button", { name: "Pôr no lote: Ventilador de mesa, Look_e2ecorte_V1_corte.mp4" }).click();
+  await expect(editor.getByText("Pronto para postar")).toBeVisible();
+  const steps = editor.getByRole("list", { name: "Etapas do fluxo" });
+  await expect(steps.getByRole("button", { name: /Vídeos/ })).toContainText("1 vídeo");
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-postagem-videos.png", fullPage: true });
+  await steps.getByRole("button", { name: /Conteúdo/ }).click();
+  await editor.getByLabel("Legenda dos vídeos deste lote (com as hashtags)").fill("Esse ventilador salvou meu verão #tiktokshop");
+  await editor.getByRole("button", { name: "Salvar legenda" }).click();
+  await expect(steps.getByRole("button", { name: /Conteúdo/ })).toContainText("legenda pronta");
+
+  await steps.getByRole("button", { name: /Publicação/ }).click();
+  const queue = editor.getByTestId("looks-post-publish");
+  await expect(queue.getByText("Vídeo 1 de 1")).toBeVisible();
+  await expect(queue.getByRole("img", { name: "QR code para abrir este lote no celular" })).toBeVisible();
+  await expect(queue.getByRole("button", { name: "Copiar ID do produto (1735886902)" })).toBeVisible();
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-postagem-fila.png", fullPage: true });
+  if (process.env.FOTO_LOOKS) {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: "/tmp/looks-postagem-celular.png", fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+  await queue.getByRole("button", { name: "Postei, próximo" }).click();
+  await expect(editor.getByTestId("looks-post-done")).toContainText("1 de 1 vídeo marcado como postado.");
+  const posted = await prisma.$queryRawUnsafe<{ posted: boolean }[]>(`SELECT posted_at IS NOT NULL AS posted FROM flow_videos WHERE id = '${cuts[0].id}'`);
+  expect(posted[0].posted).toBe(true);
+
+  await editor.getByRole("button", { name: "Voltar para os fluxos" }).click();
+  const row = page.getByTestId("looks-post-flow");
+  await expect(row).toHaveCount(1);
+  await expect(row.getByText("Concluído, 1 de 1")).toBeVisible();
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-postagem-lista.png", fullPage: true });
+
+  // o endereço do QR code abre o lote direto
+  const flows = await prisma.$queryRawUnsafe<{ id: string }[]>("SELECT id FROM look_post_flows WHERE deleted_at IS NULL");
+  await page.goto(`/looks/postagem?fluxo=${flows[0].id}`);
+  await expect(page.getByTestId("looks-post-editor").getByLabel("Nome do fluxo")).toHaveValue("Fluxo de postagem 01");
 });

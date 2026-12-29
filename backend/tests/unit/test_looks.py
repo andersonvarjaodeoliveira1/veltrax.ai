@@ -55,7 +55,7 @@ async def site(app, db_session, monkeypatch, tmp_path):
         await db_session.rollback()
         await db_session.execute(text("UPDATE looks_state SET audience = 'admin' WHERE id = 1"))
         for user_id in created:
-            for table in ("flow_videos", "look_runs", "look_products"):
+            for table in ("flow_videos", "look_runs", "look_products", "look_post_flows"):
                 await db_session.execute(text(f"DELETE FROM {table} WHERE user_id = :u"), {"u": user_id})
             await db_session.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
         await db_session.commit()
@@ -209,3 +209,116 @@ async def test_resultado_de_outra_conta_ou_de_outra_tela_nao_pode_ser_marcado(si
     assert (await site.post(f"/looks/gallery/{mine}", headers=signed(other), json={"posted": True})).status_code == 404
     assert (await site.post(f"/looks/gallery/{loose}", headers=signed(admin), json={"posted": True})).status_code == 404
     assert (await site.post("/looks/gallery/nao-e-id", headers=signed(admin), json={"posted": True})).status_code == 404
+
+
+def tiny_video(path, seconds=4):
+    """Um vídeo de verdade, curto, com som, para o corte."""
+    import subprocess
+
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=duration={seconds}:size=180x320:rate=24", "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True)
+    return path
+
+
+async def look_result(site, admin, db_session, tmp_path, monkeypatch, file="Look_abc_V1.mp4"):
+    """Um produto, um envio e um vídeo de verdade guardado como resultado desse envio."""
+    monkeypatch.setattr(looks, "_videos_root", lambda: tmp_path / "flow_videos")
+    product = (await add(site, admin)).json()["product"]
+    run = (await site.post("/looks/runs", headers=signed(admin), json={"product_id": product["id"], "influencer": "Lari", "poses": ["giro"]})).json()
+    video_id = await site.add_result(admin, run["package"], file)
+    path = tiny_video(tmp_path / f"{video_id}.mp4")
+    await db_session.execute(text("UPDATE flow_videos SET path = :p, size = :s WHERE id = :i"), {"p": str(path), "s": path.stat().st_size, "i": video_id})
+    await db_session.commit()
+    return product, run, video_id, path
+
+
+async def test_corte_grava_so_os_pedacos_que_ficaram_como_um_resultado_novo(site, db_session, tmp_path, monkeypatch):
+    from src.media.ffmpeg import ffprobe_duration
+
+    admin = await site.add_user(admin=True)
+    _, _, video_id, path = await look_result(site, admin, db_session, tmp_path, monkeypatch)
+
+    cut = await site.post(f"/looks/gallery/{video_id}/cut", headers=signed(admin), json={"keep": [[0, 1.0], [2.5, 4.0]]})
+    assert cut.status_code == 200, cut.text
+    assert cut.json()["file"] == "Look_abc_V1_corte.mp4" and cut.json()["replaced"] is False
+    assert abs(cut.json()["seconds"] - 2.5) < 0.05
+
+    items = {item["id"]: item for item in (await site.get("/looks/gallery", headers=signed(admin))).json()["items"]}
+    assert set(items) == {video_id, cut.json()["id"]}, "o original continua na galeria, ao lado do corte"
+    assert items[cut.json()["id"]]["cut"] is True and items[video_id]["cut"] is False
+    assert items[cut.json()["id"]]["product"]["name"] == "Conjunto rosa", "o corte continua ligado ao produto"
+    new_path = (await db_session.execute(text("SELECT path FROM flow_videos WHERE id = :i"), {"i": cut.json()["id"]})).scalar()
+    assert abs(ffprobe_duration(new_path) - 2.5) < 0.35
+    assert path.is_file()
+
+
+async def test_corte_que_troca_o_original_apaga_o_antigo_e_atualiza_os_lotes(site, db_session, tmp_path, monkeypatch):
+    admin = await site.add_user(admin=True)
+    _, _, video_id, path = await look_result(site, admin, db_session, tmp_path, monkeypatch)
+    flow = (await site.post("/looks/posts", headers=signed(admin), json={"video_ids": [video_id]})).json()["flow"]
+
+    cut = await site.post(f"/looks/gallery/{video_id}/cut", headers=signed(admin), json={"keep": [[1.0, 4.0]], "replace": True})
+    assert cut.status_code == 200, cut.text
+    assert not path.exists(), "o arquivo antigo sai do servidor"
+    assert [item["id"] for item in (await site.get("/looks/gallery", headers=signed(admin))).json()["items"]] == [cut.json()["id"]]
+    again = (await site.get(f"/looks/posts/{flow['id']}", headers=signed(admin))).json()["flow"]
+    assert [item["id"] for item in again["items"]] == [cut.json()["id"]], "o lote passa a apontar para o vídeo cortado"
+
+
+async def test_corte_recusa_pedido_sem_sentido_e_video_de_outra_conta(site, db_session, tmp_path, monkeypatch):
+    admin, other = await site.add_user(admin=True), await site.add_user(admin=True)
+    _, run, video_id, _ = await look_result(site, admin, db_session, tmp_path, monkeypatch)
+
+    for keep, reason in ([[[0, 4.0]], "Nada foi cortado"], [[[0, 0.1], [1, 4]], "curto demais"], [[[2, 4], [0, 1]], "fora de ordem"], [[[3.5, 4.0]], "menos de 1 segundo"]):
+        answer = await site.post(f"/looks/gallery/{video_id}/cut", headers=signed(admin), json={"keep": keep})
+        assert answer.status_code == 400 and reason in answer.json()["detail"], answer.text
+    assert (await site.post(f"/looks/gallery/{video_id}/cut", headers=signed(other), json={"keep": [[0, 2]]})).status_code == 404
+    image_id = await site.add_result(admin, run["package"], "Look_abc_foto.jpg")
+    assert (await site.post(f"/looks/gallery/{image_id}/cut", headers=signed(admin), json={"keep": [[0, 2]]})).status_code == 404
+    loose = await site.add_result(admin, "Outro pacote", "solto.mp4")
+    assert (await site.post(f"/looks/gallery/{loose}/cut", headers=signed(admin), json={"keep": [[0, 2]]})).status_code == 404
+    assert len((await site.get("/looks/gallery", headers=signed(admin))).json()["items"]) == 2, "nenhum corte foi gravado"
+
+
+async def test_fluxo_de_postagem_guarda_o_lote_e_acompanha_o_que_foi_postado(site):
+    admin, other = await site.add_user(admin=True), await site.add_user(admin=True)
+    product = (await add(site, admin)).json()["product"]
+    run = (await site.post("/looks/runs", headers=signed(admin), json={"product_id": product["id"], "influencer": "Lari", "poses": ["giro"]})).json()
+    first, second = await site.add_result(admin, run["package"], "Look_a_V1.mp4"), await site.add_result(admin, run["package"], "Look_a_V2.mp4")
+    image = await site.add_result(admin, run["package"], "Look_a_foto.jpg")
+    loose = await site.add_result(admin, "Outro pacote", "solto.mp4")
+    foreign = await site.add_result(other, run["package"], "de_outra_conta.mp4")
+
+    made = await site.post("/looks/posts", headers=signed(admin), json={"influencer": "Lari", "caption": "  Achado do dia #tiktokshop  ", "video_ids": [second, first, second, image, loose, foreign, "nada"]})
+    assert made.status_code == 200, made.text
+    flow = made.json()["flow"]
+    assert flow["name"] == "Fluxo de postagem 01" and flow["caption"] == "Achado do dia #tiktokshop" and flow["state"] == "pronto"
+    assert [item["id"] for item in flow["items"]] == [second, first], "só vídeos da galeria desta conta, sem repetir e na ordem pedida"
+    assert flow["items"][0]["product"] == {"name": "Conjunto rosa", "code": "1729384756", "link": "https://shop.tiktok.com/p/1"}
+
+    await site.post(f"/looks/gallery/{second}", headers=signed(admin), json={"posted": True})
+    listed = (await site.get("/looks/posts", headers=signed(admin))).json()["flows"]
+    assert [(item["total"], item["posted"], item["state"]) for item in listed] == [(2, 1, "andamento")] and "items" not in listed[0]
+    await site.post(f"/looks/gallery/{first}", headers=signed(admin), json={"posted": True})
+    assert (await site.get(f"/looks/posts/{flow['id']}", headers=signed(admin))).json()["flow"]["state"] == "concluido"
+
+    renamed = await site.put(f"/looks/posts/{flow['id']}", headers=signed(admin), json={"name": "Lote da Lari", "video_ids": [first]})
+    assert renamed.json()["flow"]["name"] == "Lote da Lari" and renamed.json()["flow"]["total"] == 1 and renamed.json()["flow"]["caption"] == "Achado do dia #tiktokshop"
+
+    copy = await site.post(f"/looks/posts/{flow['id']}/duplicate", headers=signed(admin))
+    assert copy.status_code == 200
+    assert sorted(item["name"] for item in (await site.get("/looks/posts", headers=signed(admin))).json()["flows"]) == ["Lote da Lari", "Lote da Lari (cópia)"]
+
+    assert (await site.get(f"/looks/posts/{flow['id']}", headers=signed(other))).status_code == 404
+    assert (await site.put(f"/looks/posts/{flow['id']}", headers=signed(other), json={"name": "x"})).status_code == 404
+    assert (await site.delete(f"/looks/posts/{flow['id']}", headers=signed(other))).status_code == 404
+    assert (await site.delete(f"/looks/posts/{flow['id']}", headers=signed(admin))).status_code == 200
+    assert len((await site.get("/looks/posts", headers=signed(admin))).json()["flows"]) == 1
+
+
+async def test_fluxo_de_postagem_vazio_e_fechado_para_membro_em_teste(site):
+    admin, member = await site.add_user(admin=True), await site.add_user(admin=False)
+    empty = (await site.post("/looks/posts", headers=signed(admin), json={})).json()["flow"]
+    assert empty["state"] == "vazio" and empty["items"] == []
+    assert (await site.get("/looks/posts", headers=signed(member))).status_code == 403
+    assert (await site.post("/looks/posts", headers=signed(member), json={})).status_code == 403
