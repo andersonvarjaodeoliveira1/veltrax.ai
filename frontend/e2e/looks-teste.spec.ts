@@ -225,13 +225,19 @@ test("caminho curto: solta a foto no fluxo e envia, sem passar pela Vitrine nem 
 });
 
 // Corte simples e fluxo de postagem (29/12). O resultado entra pelo banco, como a extensão deixaria.
-// O navegador do CI pode não tocar MP4: lá o corte vai pela API; com CORTE_PELA_TELA=1 (Chrome de verdade) vai pela linha do tempo.
+// Com CORTE_PELA_TELA=1 (Chrome de verdade, que toca MP4) o corte vai pela linha do tempo; com ffmpeg na máquina, pela API;
+// sem ffmpeg (o e2e do CI), o corte entra pelo banco e o teste segue para a postagem. O corte em si é coberto pelo pytest.
 test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de postagem", async ({ page }) => {
   await cleanUp();
-  const source = path.resolve("test-results/looks-corte.mp4");
-  fs.mkdirSync(path.dirname(source), { recursive: true });
-  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=360x640:rate=24:duration=6", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6",
-    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", source]);
+  let hasFfmpeg = true;
+  try { execFileSync("ffmpeg", ["-version"], { stdio: "ignore" }); } catch { hasFfmpeg = false; }
+  let source = PHOTO;
+  if (hasFfmpeg) {
+    source = path.resolve("test-results/looks-corte.mp4");
+    fs.mkdirSync(path.dirname(source), { recursive: true });
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=360x640:rate=24:duration=6", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=6",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", source]);
+  }
   const users = await prisma.$queryRawUnsafe<{ id: string }[]>(`SELECT id FROM users WHERE email = '${seed.admin.email}'`);
   const userId = users[0].id;
   const videoId = "0c0ffee0-0000-4000-8000-00000000c0de";
@@ -248,7 +254,7 @@ test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de 
   await results.getByRole("button", { name: "Cortar" }).click();
   const cutter = page.getByTestId("looks-cutter");
   await expect(cutter.getByRole("heading", { name: "Cortar vídeo" })).toBeVisible();
-  if (process.env.CORTE_PELA_TELA) {
+  if (process.env.CORTE_PELA_TELA && hasFfmpeg) {
     await expect(cutter.getByTestId("looks-cutter-clock")).toHaveText("00:00,0 / 6,0", { timeout: 20_000 });
     const line = cutter.getByRole("slider", { name: "Posição no vídeo" });
     await line.focus();
@@ -265,8 +271,12 @@ test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de 
     await expect(page.getByText("Corte salvo na galeria, ao lado do original")).toBeVisible({ timeout: 30_000 });
   } else {
     await cutter.getByRole("button", { name: "Cancelar" }).click();
-    const cut = await callApi(page, "POST", `/api/looks/gallery/${videoId}/cut`, { keep: [[0, 4]] });
-    expect(cut.status).toBe(200);
+    if (hasFfmpeg) {
+      const cut = await callApi(page, "POST", `/api/looks/gallery/${videoId}/cut`, { keep: [[0, 4]] });
+      expect(cut.status).toBe(200);
+    } else {
+      await prisma.$executeRawUnsafe(`INSERT INTO flow_videos (id, user_id, package, file, path, size, cut_from) VALUES ('0c0ffee0-0000-4000-8000-00000000c0df', '${userId}', 'Look e2ecorte Ventilador de mesa com Lari', 'Look_e2ecorte_V1_corte.mp4', '${PHOTO}', 4096, '${videoId}')`);
+    }
     await page.reload();
   }
   await expect(results).toHaveCount(2, { timeout: 20_000 });
@@ -274,10 +284,12 @@ test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de 
   const cuts = await prisma.$queryRawUnsafe<{ id: string; file: string; path: string }[]>(`SELECT id, file, path FROM flow_videos WHERE cut_from = '${videoId}' AND deleted_at IS NULL`);
   expect(cuts).toHaveLength(1);
   expect(cuts[0].file).toBe("Look_e2ecorte_V1_corte.mp4");
-  // o servidor de teste guarda o caminho a partir da pasta dele
-  const cutFile = [cuts[0].path, path.resolve("..", "backend", cuts[0].path), path.resolve("..", cuts[0].path)].find((file) => fs.existsSync(file)) ?? cuts[0].path;
-  const seconds = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", cutFile]).toString().trim());
-  expect(Math.abs(seconds - 4)).toBeLessThan(0.4);
+  if (hasFfmpeg) {
+    // o servidor de teste guarda o caminho a partir da pasta dele
+    const cutFile = [cuts[0].path, path.resolve("..", "backend", cuts[0].path), path.resolve("..", cuts[0].path)].find((file) => fs.existsSync(file)) ?? cuts[0].path;
+    const seconds = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", cutFile]).toString().trim());
+    expect(Math.abs(seconds - 4)).toBeLessThan(0.4);
+  }
 
   // Fluxo de postagem: lote com o vídeo cortado, legenda e a fila para postar
   const menu = page.getByRole("navigation", { name: "Navegação principal" });
