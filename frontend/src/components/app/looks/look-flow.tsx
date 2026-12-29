@@ -91,6 +91,20 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
   const visible = (products ?? []).filter((item) => !tag || item.influencer === tag);
   const shown = all ? visible : visible.filter((item, index) => index < SHOWN || picked.includes(item.id));
   const toggleProduct = (id: string) => setPicked((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  // O X do cartão apaga a foto (pedido do dono em 29/12). Ela sai da Vitrine também, por isso pede confirmação.
+  const [removing, setRemoving] = useState("");
+  const [deleting, setDeleting] = useState("");
+  async function removeProduct(product: LookProduct) {
+    setDeleting(product.id);
+    try {
+      await looksApi.deleteProduct(product.id);
+      setPicked((current) => current.filter((id) => id !== product.id));
+      setRemoving("");
+      toast.success("Foto apagada");
+      await onProductsChanged();
+    } catch (e) { toast.error((e as Error).message); }
+    setDeleting("");
+  }
   useEffect(() => { if (pickRequest) setPicked((current) => current.includes(pickRequest.id) ? current : [...current, pickRequest.id]); }, [pickRequest]);
   // Vitrine com um produto só: ele já vem marcado (não há o que escolher).
   const loaded = products !== null;
@@ -283,14 +297,28 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
               ))}
               {shown.map((product) => {
                 const on = picked.includes(product.id);
+                // Foto que está na fila de envio não pode ser apagada no meio do caminho.
+                const inQueue = queue.some((item) => item.product.id === product.id && (item.state === "fila" || item.state === "enviando" || item.state === "gerando"));
                 return (
-                  <button key={product.id} type="button" onClick={() => toggleProduct(product.id)} aria-pressed={on} aria-label={`${on ? "Tirar" : "Usar"} ${product.name}`} data-testid="looks-pick"
-                    className={`relative overflow-hidden rounded-[12px] border text-left ${on ? "border-white/60" : "border-white/10"}`}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={productImageUrl(product.id)} alt="" loading="lazy" className={`aspect-[3/4] w-full bg-black/40 object-cover ${on ? "" : "opacity-70"}`} />
-                    <span className="block truncate px-2 py-1.5 text-[11px] text-white/80">{product.name}</span>
-                    {on ? <span className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-white text-black"><Check className="size-3.5" /></span> : null}
-                  </button>
+                  <div key={product.id} className="relative" data-testid="looks-pick-card">
+                    <button type="button" onClick={() => toggleProduct(product.id)} aria-pressed={on} aria-label={`${on ? "Tirar" : "Usar"} ${product.name}`} data-testid="looks-pick"
+                      className={`relative block w-full overflow-hidden rounded-[12px] border text-left ${on ? "border-white/60" : "border-white/10"}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={productImageUrl(product.id)} alt="" loading="lazy" className={`aspect-[3/4] w-full bg-black/40 object-cover ${on ? "" : "opacity-70"}`} />
+                      <span className="block truncate px-2 py-1.5 text-[11px] text-white/80">{product.name}</span>
+                      {on ? <span className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-white text-black"><Check className="size-3.5" /></span> : null}
+                    </button>
+                    {inQueue ? null : removing === product.id ? (
+                      <div className="absolute inset-0 grid content-center gap-1.5 rounded-[12px] bg-black/85 p-2 text-center" role="group" aria-label={`Apagar a foto ${product.name}?`}>
+                        <p className="text-xs leading-snug text-white">Apagar esta foto? Ela sai da Vitrine também.</p>
+                        <button type="button" onClick={() => void removeProduct(product)} disabled={deleting === product.id} className="inline-flex min-h-9 items-center justify-center rounded-full border border-[#E5484D]/60 px-3 text-xs text-[#FF8A8E] disabled:opacity-50">{deleting === product.id ? "Apagando..." : "Apagar"}</button>
+                        <button type="button" onClick={() => setRemoving("")} disabled={deleting === product.id} className="inline-flex min-h-9 items-center justify-center rounded-full border border-white/20 px-3 text-xs text-white/85">Manter</button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => setRemoving(product.id)} aria-label={`Apagar a foto ${product.name}`}
+                        className="absolute left-1.5 top-1.5 grid size-8 place-items-center rounded-full bg-black/70 text-white before:absolute before:-inset-1 before:content-['']"><X className="size-4" /></button>
+                    )}
+                  </div>
                 );
               })}
             </div>

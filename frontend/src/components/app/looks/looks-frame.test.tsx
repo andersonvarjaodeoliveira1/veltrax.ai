@@ -17,8 +17,8 @@ import { LooksFrame, useLooks } from "./looks-frame";
 
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 function Child() {
-  const { products, poses, togglePose, pickForFlow } = useLooks();
-  return <div data-testid="child">{products?.length ?? "?"} produtos, poses {poses.join(",")}<button type="button" onClick={() => togglePose("caminhada")}>Usar caminhada</button><button type="button" onClick={() => pickForFlow("p1")}>Gerar look</button></div>;
+  const { products, poses, togglePose, pickForFlow, setFocus } = useLooks();
+  return <div data-testid="child">{products?.length ?? "?"} produtos, poses {poses.join(",")}<button type="button" onClick={() => togglePose("caminhada")}>Usar caminhada</button><button type="button" onClick={() => pickForFlow("p1")}>Gerar look</button><button type="button" onClick={() => setFocus(true)}>Abrir lote</button></div>;
 }
 async function open(path: string) {
   nav.path = path;
@@ -187,4 +187,21 @@ it("para o membro, o passo a passo espera o tutorial de entrada da conta termina
   fireEvent.click(within(screen.getByTestId("looks-guide")).getByRole("button", { name: "Pular" }));
   expect(screen.queryByTestId("looks-guide")).toBeNull();
   expect(window.localStorage.getItem("cg-looks-guia-visto")).toBe("1");
+});
+
+it("com um lote aberto, o topo da página sai da frente no celular e volta ao trocar de página", async () => {
+  const view = await open("/looks/postagem");
+  const header = screen.getByRole("banner");
+  const pages = screen.getByRole("navigation", { name: "Páginas do Looks com IA" });
+  expect(header.className).not.toContain("max-sm:hidden");
+  expect(within(header).getByRole("button", { name: "Como usar o Looks" })).toBeInTheDocument();   // o botão fica no cabeçalho
+  fireEvent.click(screen.getByRole("button", { name: "Abrir lote" }));
+  expect(header.className).toContain("max-sm:hidden");
+  expect(pages.className).toContain("max-sm:hidden");
+  expect(screen.getByTestId("looks-notice").parentElement?.className).toContain("max-sm:hidden");
+
+  nav.path = "/looks/galeria";
+  view.rerender(<LooksFrame><Child /></LooksFrame>);
+  await flush();
+  expect(screen.getByRole("banner").className).not.toContain("max-sm:hidden");
 });

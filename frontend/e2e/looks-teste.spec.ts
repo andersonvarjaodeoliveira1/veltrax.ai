@@ -192,6 +192,23 @@ test("caminho curto: solta a foto no fluxo e envia, sem passar pela Vitrine nem 
   await expect(flow.getByRole("button", { name: "Enviar ao Flow" })).toBeDisabled();
   if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-facil-vazio.png", fullPage: true });
 
+  // Foto anexada por engano: o X do cartão apaga depois de confirmar, e ela some da tela e da vitrine.
+  await flow.getByLabel("Fotos dos produtos").setInputFiles({ name: "IMG_0001.jpg", mimeType: "image/jpeg", buffer: fs.readFileSync(PHOTO) });
+  await expect(flow.getByRole("button", { name: "Tirar Produto 1" })).toBeVisible();
+  await flow.getByRole("button", { name: "Apagar a foto Produto 1" }).click();
+  const ask = flow.getByRole("group", { name: "Apagar a foto Produto 1?" });
+  await expect(ask.getByText("Apagar esta foto? Ela sai da Vitrine também.")).toBeVisible();
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-apagar-foto.png" });
+  await ask.getByRole("button", { name: "Manter" }).click();
+  await expect(flow.getByRole("button", { name: "Tirar Produto 1" })).toBeVisible();
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-foto-com-x.png" });
+  await flow.getByRole("button", { name: "Apagar a foto Produto 1" }).click();
+  await flow.getByRole("group", { name: "Apagar a foto Produto 1?" }).getByRole("button", { name: "Apagar", exact: true }).click();
+  await expect(page.getByText("Foto apagada")).toBeVisible();
+  await expect(flow.getByTestId("looks-pick")).toHaveCount(0);
+  await expect(flow.getByTestId("looks-summary")).toContainText("Adicione a foto de um produto para começar.");
+  expect(await prisma.$queryRawUnsafe<{ id: string }[]>("SELECT id FROM look_products WHERE deleted_at IS NULL")).toHaveLength(0);
+
   // Foto com nome de câmera: entra na vitrine como "Produto 1", já marcada.
   await flow.getByLabel("Fotos dos produtos").setInputFiles({ name: "IMG_2031.jpg", mimeType: "image/jpeg", buffer: fs.readFileSync(PHOTO) });
   await expect(flow.getByRole("button", { name: "Tirar Produto 1" })).toBeVisible();
@@ -346,6 +363,15 @@ test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1280, height: 720 });
   }
+  // No celular, com o lote aberto, o cabeçalho e os links da página saem da frente: a fila fica no alto.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Páginas do Looks com IA" })).toBeHidden();
+  await expect(queue.getByText("Vídeo 1 de 1")).toBeInViewport();
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-postagem-celular-foco.png" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
   await queue.getByRole("button", { name: "Postei, próximo" }).click();
   await expect(editor.getByTestId("looks-post-done")).toContainText("1 de 1 vídeo marcado como postado.");
   const posted = await prisma.$queryRawUnsafe<{ posted: boolean }[]>(`SELECT posted_at IS NOT NULL AS posted FROM flow_videos WHERE id = '${cuts[0].id}'`);

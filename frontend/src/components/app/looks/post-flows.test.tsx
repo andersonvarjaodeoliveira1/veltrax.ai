@@ -207,3 +207,17 @@ it("sem vídeo pronto, só existe Criar fluxo e o caminho para a Galeria", async
   fireEvent.click(screen.getByRole("button", { name: "Abrir a Galeria" }));
   expect(onOpenGallery).toHaveBeenCalled();
 });
+
+it("avisa a página quando um lote abre e quando fecha, para a fila ganhar a tela no celular", async () => {
+  state.flows = [flowOf("um", ["a"])];
+  const onFocus = vi.fn();
+  render(<PostFlows items={gallery} onGalleryChanged={onGalleryChanged} onOpenGallery={() => undefined} onFocus={onFocus} />);
+  await flush();
+  expect(onFocus).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir" }));
+  await flush();
+  expect(onFocus).toHaveBeenLastCalledWith(true);
+  fireEvent.click(screen.getByRole("button", { name: "Voltar para os fluxos" }));
+  await flush();
+  expect(onFocus).toHaveBeenLastCalledWith(false);
+});
