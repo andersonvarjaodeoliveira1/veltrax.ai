@@ -37,7 +37,7 @@ it("o Looks com IA só entra na lista de ferramentas depois de liberado para os 
   window.sessionStorage.clear();
   server([], false, true);
   render(<GettingStarted />);
-  expect(await screen.findByRole("link", { name: /Looks com IA \(teste\)/ })).toHaveAttribute("href", "/looks");
+  expect(await screen.findByRole("link", { name: /Looks com IA \(EM CONSTRUÇÃO\)/ })).toHaveAttribute("href", "/looks");
 });
 
 it("conta nova: mostra o que falta em cada etapa e por onde começar", async () => {
