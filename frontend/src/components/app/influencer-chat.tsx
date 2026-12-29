@@ -79,9 +79,10 @@ const S = {
   ph: ["Ex.: Gere uma influencer de 22 anos, loira, vendendo roupas", "E.g.: Create a 22-year-old blonde influencer selling clothes", "Ej.: Crea una influencer de 22 años, rubia, vendiendo ropa"],
   niche: ["Nicho (opcional)", "Niche (optional)", "Nicho (opcional)"],
   send: ["Criar a influencer", "Create the influencer", "Crear a la influencer"],
-  recreate: ["Recriar", "Recreate", "Recrear"],
+  ideasAll: ["Ideias prontas: toque em uma para preencher o texto.", "Ready-made ideas: tap one to fill in the text.", "Ideas listas: toca una para rellenar el texto."],
+  ideasFor: ["Ideias prontas para", "Ready-made ideas for", "Ideas listas para"],
+  useIdea: ["Usar esta ideia", "Use this idea", "Usar esta idea"],
   promptAttached: ["Prompt anexado ao chat", "Prompt attached to the chat", "Prompt adjuntado al chat"],
-  all: ["Todos", "All", "Todos"],
   newChat: ["Novo chat", "New chat", "Nuevo chat"],
   other: ["Outro (ajustar)", "Other (adjust)", "Otro (ajustar)"],
   otherHint: ["Escreva o que você quer", "Write what you want", "Escribe lo que quieres"],
@@ -302,7 +303,6 @@ export function InfluencerChat() {
   const [phase, setPhase] = useState<Phase>("home");
   const [prompt, setPrompt] = useState("");
   const [skill, setSkill] = useState<SkillId | "">("");
-  const [filter, setFilter] = useState<SkillId | "all">("all");
   const [attachedFx, setAttachedFx] = useState(0);
   const [busy, setBusy] = useState<"" | "think" | "build" | "pins" | "prompt" | "board">("");
   const [error, setError] = useState("");
@@ -802,7 +802,9 @@ export function InfluencerChat() {
     setSkillSaved(true);
   }
 
-  const shown = EXAMPLES.filter((item) => filter === "all" || item.skill === filter);
+  // As ideias prontas seguem o tipo de vídeo escolhido no passo 2 (sem tipo escolhido, aparecem todas).
+  const shownNiche = SKILLS.find((item) => item.id === skill);
+  const shown = EXAMPLES.filter((item) => !shownNiche || item.skill === shownNiche.id);
   const q = questions[qi];
   const totalCredits = chosen.credits * SCENES * videoCount;
   const started = phase !== "home";
@@ -901,6 +903,7 @@ export function InfluencerChat() {
       if (top < 0 || top > window.innerHeight * 0.6) box.scrollIntoView?.({ behavior: "smooth", block: "center" });
     };
     window.requestAnimationFrame(step);
+    if (!img) return; // ideia sem foto (as ideias prontas ficam logo acima do texto): só a rolagem, sem miniatura voando
     // A miniatura do card acompanha a subida e pousa onde o prompt aparece.
     const toLeft = box.getBoundingClientRect().left + 28, toTop = (useWindow ? 0 : containerTop) + TOP_GAP + 30;
     const chip = document.createElement("div");
@@ -1130,36 +1133,28 @@ export function InfluencerChat() {
           <div className="space-y-2" data-testid="home-niche">
             <span className="text-xs text-muted-foreground"><b className="text-foreground">2</b> Tipo de vídeo:</span>
             {nicheRow}
+            {/* As ideias prontas ficam junto do tipo de vídeo (pedido do dono em 29/12): antes eram uma galeria à parte,
+                no fim da tela, com outra linha de filtros e fotos que não batiam com o título. */}
+            <div className="space-y-2 pt-1" data-testid="influencer-examples">
+              <p className="text-xs text-muted-foreground">{shownNiche ? `${t("ideasFor")} ${shownNiche.name[lang]}:` : t("ideasAll")}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {shown.map((item) => (
+                  <button key={item.id} type="button" onClick={(event) => recreateExample(item, event.currentTarget)} aria-label={`${t("useIdea")}: ${item.title[lang]}`}
+                    className="flex min-h-14 items-start gap-3 rounded-[14px] border border-border bg-card p-3 text-left transition hover:border-white/25">
+                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-white/10 text-base">{item.emoji}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">{item.title[lang]}</span>
+                      <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{item.format[lang].replaceAll(" · ", ", ")}</span>
+                    </span>
+                    {!shownNiche ? <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-white/80">{SKILLS.find((x) => x.id === item.skill)?.name[lang]}</span> : null}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
           <div className="space-y-2" data-testid="home-composer">
             <span className="text-xs text-muted-foreground"><b className="text-foreground">3</b> Escreva ou ajuste o texto e envie:</span>
             {composer}
-          </div>
-          <div className="space-y-4 pt-4" data-testid="influencer-examples">
-            <div role="group" aria-label={t("all")} className="flex flex-wrap justify-center gap-1.5">
-              {([["all", t("all")], ...SKILLS.map((s) => [s.id, `${s.emoji} ${s.name[lang]}`])] as [SkillId | "all", string][]).map(([id, label]) => (
-                <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}
-                  className={cn("rounded-[10px] px-3.5 py-1.5 text-xs font-medium", filter === id ? "bg-white/10 text-foreground" : "text-muted-foreground hover:bg-white/5")}>{label}</button>
-              ))}
-            </div>
-            <div className="grid gap-x-4 gap-y-6 sm:grid-cols-2 xl:grid-cols-3">
-              {shown.map((item) => (
-                <button key={item.id} type="button" onClick={(event) => recreateExample(item, event.currentTarget)} className="group cursor-pointer text-left">
-                  <div className="relative aspect-[16/10] overflow-hidden rounded-[20px] ring-1 ring-white/10" style={{ background: `radial-gradient(120% 90% at 20% 0%, ${item.from}66, transparent 60%), radial-gradient(100% 90% at 100% 100%, ${item.to}55, transparent 60%), #17161b` }}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={`/influencers/${item.id}.jpg`} alt={item.title[lang]} loading="lazy" className="absolute inset-0 size-full object-cover object-top transition duration-500 group-hover:scale-105" />
-                    <span aria-hidden className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/70 to-transparent" />
-                    <span className="absolute inset-0 grid place-items-center bg-black/25 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100"><span className="rounded-full bg-[#7B3FE4] px-4 py-1.5 text-xs font-semibold text-white shadow-lg">{t("recreate")}</span></span>
-                    <span className="absolute bottom-3 left-3 rounded-full bg-black/55 px-2.5 py-0.5 text-[10px] font-medium text-white/90">{SKILLS.find((x) => x.id === item.skill)?.name[lang]}</span>
-                  </div>
-                  <span className="mt-3 flex items-center gap-3">
-                    <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-[9px] bg-white/10 text-sm">{item.emoji}</span>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title[lang]}</span>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">⚡ Skill</span>
-                  </span>
-                </button>
-              ))}
-            </div>
           </div>
         </>
       )}

@@ -62,11 +62,29 @@ describe("Criar influencer em chat", () => {
     expect(within(screen.getByRole("group", { name: "Nicho (opcional)" })).getByRole("button", { name: /Shopee/ })).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("clicar em Recriar preenche o pedido e o nicho", () => {
+  it("as ideias prontas ficam junto do tipo de vídeo: seguem o tipo escolhido e preenchem o pedido e o nicho", () => {
     mockApi();
     render(<InfluencerPage />);
-    fireEvent.click(screen.getAllByRole("button", { name: /Recriar/ })[0]);
-    expect((screen.getByLabelText("Descreva a influencer") as HTMLTextAreaElement).value.length).toBeGreaterThan(10);
+    const step = screen.getByTestId("home-niche");
+    const ideas = () => within(screen.getByTestId("influencer-examples")).getAllByRole("button", { name: /^Usar esta ideia/ });
+    expect(within(step).getByTestId("influencer-examples")).toBeInTheDocument();   // dentro do passo 2, não numa galeria à parte
+    expect(ideas()).toHaveLength(10);
+    expect(screen.getByText("Ideias prontas: toque em uma para preencher o texto.")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /Mulher de 55 anos/ })).toBeNull();     // sem as fotos que não batiam com o título
+
+    const niches = within(screen.getByRole("group", { name: "Nicho (opcional)" }));
+    fireEvent.click(niches.getByRole("button", { name: /Shopee/ }));
+    expect(screen.getByText("Ideias prontas para Shopee:")).toBeInTheDocument();
+    expect(ideas().map((item) => item.getAttribute("aria-label"))).toEqual(["Usar esta ideia: Mulher de 22 anos, achadinhos de moda", "Usar esta ideia: Mulher de 25 anos, unboxing de beleza"]);
+
+    fireEvent.click(ideas()[0]);
+    expect((screen.getByLabelText("Descreva a influencer") as HTMLTextAreaElement).value).toMatch(/22 anos/);
+    expect(niches.getByRole("button", { name: /Shopee/ })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(niches.getByRole("button", { name: /Shopee/ }));   // sem tipo escolhido, voltam todas
+    fireEvent.click(screen.getByRole("button", { name: "Usar esta ideia: Homem de 48 anos, energia no dia a dia" }));
+    expect(niches.getByRole("button", { name: /Nutra/ })).toHaveAttribute("aria-pressed", "true");
+    expect(ideas()).toHaveLength(2);
   });
 
   it("pergunta, pede aprovação, mostra fotos e escreve o prompt em português", async () => {
