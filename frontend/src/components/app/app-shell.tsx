@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BarChart3, Coins, CornerDownLeft, Download, Film, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Radio, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow, Shirt } from "lucide-react";
+import { ArrowRight, BarChart3, Coins, CornerDownLeft, Download, Film, FlaskConical, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Radio, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow, Shirt } from "lucide-react";
 import { toast } from "sonner";
 import { TestBanner } from "@/components/app/test-banner";
 import { AccountAiRelay } from "@/components/app/account-ai-relay";
@@ -152,6 +152,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Liberado, o Looks fica no mesmo lugar para todos; em teste, só o administrador vê, junto das telas dele.
   const items: NavItem[] = admin ? [
     ...memberNav(looksOpen, null),
+    { href: "/novidades", label: "Novas funções", sub: "Área de teste", group: "Administração", icon: FlaskConical, badge: "NOVO", match: (p: string) => p.startsWith("/novidades") },
     { ...radarItem, group: "Administração" },
     { href: "/clipspy", label: "ClipSpy", sub: "Radar de vencedores", group: "Administração", icon: Search, badge: "BETA", match: (p: string) => p.startsWith("/clipspy") },
     ...(looksOpen ? [] : LOOK_ITEMS),
