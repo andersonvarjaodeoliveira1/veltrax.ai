@@ -24,6 +24,7 @@ type LooksValue = {
   pickForFlow: (productId: string) => void;
 };
 const POSES_KEY = "cg-looks-poses";
+const POLICY_KEY = "cg-looks-politica-de-imagens";
 const DEFAULT_POSES = ["espelho-zoom", "giro"];
 const LooksContext = createContext<LooksValue | null>(null);
 
@@ -48,6 +49,16 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
 
   const [access, setAccess] = useState<LookAccess | null>(null);
   const [accessError, setAccessError] = useState("");
+  // A política de imagens: entra marcada até o efeito ler o aceite guardado desta conta neste navegador.
+  const [policyOk, setPolicyOk] = useState(true);
+  useEffect(() => {
+    if (!userId) return;
+    try { setPolicyOk(window.localStorage.getItem(`${POLICY_KEY}:${userId}`) === "1"); } catch { setPolicyOk(false); }
+  }, [userId]);
+  const acceptPolicy = () => {
+    setPolicyOk(true);
+    try { window.localStorage.setItem(`${POLICY_KEY}:${userId}`, "1"); } catch { /* aceito só nesta visita */ }
+  };
   useEffect(() => {
     if (!userId) return;
     let alive = true;
@@ -114,6 +125,7 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
         : (
           <LooksContext.Provider value={value}>
             <div className="space-y-5" data-testid="looks-studio">
+              {!policyOk ? <PolicyNotice onAccept={acceptPolicy} /> : null}
               <TestNotice access={access} onChanged={setAccess} />
               {/* No celular o menu lateral não aparece: as quatro páginas ficam aqui. */}
               <nav aria-label="Páginas do Looks com IA" className="flex flex-wrap gap-1 md:hidden">
@@ -177,6 +189,17 @@ function TestNotice({ access, onChanged }: { access: LookAccess; onChanged: (val
           </div>
         )
       ) : null}
+    </div>
+  );
+}
+/** Aviso de entrada do Looks: ao usar, a pessoa concorda com a política de imagens do ClipGringa. */
+function PolicyNotice({ onAccept }: { onAccept: () => void }) {
+  return (
+    <div role="note" data-testid="looks-policy" className="flex flex-wrap items-start gap-3 rounded-[14px] border border-[#7B3FE4]/40 bg-[#7B3FE4]/10 p-4 text-sm leading-relaxed text-white/85">
+      <p className="min-w-0 flex-1">
+        <strong className="font-semibold text-white">Política de imagens:</strong> é contra a política do ClipGringa usar imagens de terceiros (fotos de pessoas, marcas ou bancos de imagens) sem autorização. Cada usuário é responsável pelos atos das suas contas.
+      </p>
+      <button type="button" onClick={onAccept} className={primary}>Li e aceito</button>
     </div>
   );
 }

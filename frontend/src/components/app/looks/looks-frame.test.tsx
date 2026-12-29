@@ -124,3 +124,16 @@ it("as poses da última vez voltam marcadas", async () => {
   await open("/looks");
   expect(screen.getByTestId("flow")).toHaveTextContent("poses espelho-zoom,giro,caminhada");
 });
+
+it("mostra a política de imagens ao entrar e guarda o aceite desta conta", async () => {
+  const view = await open("/looks");
+  const policy = screen.getByTestId("looks-policy");
+  expect(policy).toHaveTextContent("é contra a política do ClipGringa usar imagens de terceiros");
+  expect(policy).toHaveTextContent("Cada usuário é responsável pelos atos das suas contas.");
+  fireEvent.click(within(policy).getByRole("button", { name: "Li e aceito" }));
+  expect(screen.queryByTestId("looks-policy")).toBeNull();
+  expect(window.localStorage.getItem("cg-looks-politica-de-imagens:u1")).toBe("1");
+  view.unmount();
+  await open("/looks/vitrine");
+  expect(screen.queryByTestId("looks-policy")).toBeNull();
+});
