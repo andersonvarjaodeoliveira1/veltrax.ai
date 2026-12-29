@@ -49,7 +49,7 @@ it("membro com a tela fechada vê o aviso de teste e nada é carregado", async (
 
 it("cada página tem o seu título, e o fluxo fica montado (escondido) fora da página dele", async () => {
   const view = await open("/looks");
-  expect(screen.getByRole("heading", { level: 1, name: "Fluxo de looks (teste)" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "Fluxo de looks (EM CONSTRUÇÃO)" })).toBeInTheDocument();
   expect(screen.getByTestId("flow")).toBeVisible();
   expect(screen.getByTestId("flow")).toHaveAttribute("data-active", "true");
   fireEvent.click(screen.getByRole("button", { name: "Abrir a Vitrine" }));
@@ -59,7 +59,7 @@ it("cada página tem o seu título, e o fluxo fica montado (escondido) fora da p
 
   nav.path = "/looks/prompts";
   view.rerender(<LooksFrame><Child /></LooksFrame>);
-  expect(screen.getByRole("heading", { level: 1, name: "Prompts de poses (teste)" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "Prompts de poses (EM CONSTRUÇÃO)" })).toBeInTheDocument();
   expect(screen.getByTestId("flow")).not.toBeVisible();
   // A pose marcada na página de Prompts chega ao fluxo, que continua montado.
   fireEvent.click(screen.getByRole("button", { name: "Usar caminhada" }));
@@ -81,7 +81,7 @@ it("administrador libera para os membros só depois de confirmar, e o menu é av
   window.addEventListener(LOOKS_ACCESS_EVENT, heard);
   await open("/looks/galeria");
   const notice = within(screen.getByTestId("looks-notice"));
-  expect(notice.getByText(/Em teste, visível só para você\./)).toBeInTheDocument();
+  expect(notice.getByText(/Em construção, visível só para você\./)).toBeInTheDocument();
   expect(notice.getByRole("button", { name: "Só eu" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(notice.getByRole("button", { name: "Todos os membros" }));
   expect(api.setAudience).not.toHaveBeenCalled();
@@ -90,7 +90,7 @@ it("administrador libera para os membros só depois de confirmar, e o menu é av
   fireEvent.click(notice.getByRole("button", { name: "Liberar para os membros" }));
   await flush();
   expect(api.setAudience).toHaveBeenCalledWith("members");
-  expect(notice.getByText(/Em teste, liberado para todos os membros\./)).toBeInTheDocument();
+  expect(notice.getByText(/Em construção, liberada para todos os membros\./)).toBeInTheDocument();
   expect(notice.getByRole("button", { name: "Todos os membros" })).toHaveAttribute("aria-pressed", "true");
   expect(heard).toHaveBeenCalledTimes(1);
   expect((await looksAccess()).open).toBe(true); // o menu lê a resposta nova sem perguntar de novo ao servidor
@@ -110,7 +110,7 @@ it("membro com a tela liberada não vê a escolha de quem usa e pode mandar feed
   window.addEventListener("cg-abrir-sugestao", asked);
   await open("/looks");
   const notice = within(screen.getByTestId("looks-notice"));
-  expect(notice.getByText(/Esta função está em teste\./)).toBeInTheDocument();
+  expect(notice.getByText(/Esta função está em construção\./)).toBeInTheDocument();
   expect(notice.queryByRole("button", { name: "Todos os membros" })).toBeNull();
   fireEvent.click(notice.getByRole("button", { name: "conte pra gente" }));
   expect(asked).toHaveBeenCalledTimes(1);

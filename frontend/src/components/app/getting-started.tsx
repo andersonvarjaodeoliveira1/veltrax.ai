@@ -29,7 +29,7 @@ const TOOLS = [
   { href: "/juntar-videos", name: "Juntar vídeos", text: "Junte as cenas na ordem que quiser, com legenda e título, num vídeo final." },
 ];
 // Em teste: só entra na lista depois que o administrador libera o Looks para os membros.
-const LOOKS_TOOL = { href: "/looks", name: "Looks com IA (teste)", text: "Guarde os produtos na vitrine, escolha a influencer e as poses, e a extensão gera a prova de roupa no Flow." };
+const LOOKS_TOOL = { href: "/looks", name: "Looks com IA (EM CONSTRUÇÃO)", text: "Guarde os produtos na vitrine, escolha a influencer e as poses, e a extensão gera a prova de roupa no Flow." };
 
 /**
  * Primeiros passos: o que a pessoa precisa conectar para o ClipGringa funcionar,

@@ -107,7 +107,7 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-8">
-      <PageHeader icon={LOOK_PAGE_ICONS[page.id]} title={`${page.title} (teste)`} description={page.text} />
+      <PageHeader icon={LOOK_PAGE_ICONS[page.id]} title={`${page.title} (EM CONSTRUÇÃO)`} description={page.text} />
       {accessError ? <p className="rounded-[14px] border border-[#E5484D]/30 bg-[#E5484D]/10 p-4 text-sm text-white/85">Não consegui conferir o acesso agora: {accessError}</p>
         : !access ? <div className={`${card} h-40 animate-pulse`} aria-label="Carregando" />
         : !allowed ? <p className={`${card} p-5 text-sm leading-relaxed text-white/80`} data-testid="looks-closed">Esta tela está em teste: por enquanto só o administrador usa.</p>
@@ -158,7 +158,7 @@ function TestNotice({ access, onChanged }: { access: LookAccess; onChanged: (val
   return (
     <div className="space-y-3 rounded-[14px] border border-[#F5B454]/30 bg-[#F5B454]/10 p-4 text-sm leading-relaxed text-white/85" data-testid="looks-notice">
       <p>
-        {access.admin ? (open ? "Em teste, liberado para todos os membros." : "Em teste, visível só para você.") : "Esta função está em teste."}
+        {access.admin ? (open ? "Em construção, liberada para todos os membros." : "Em construção, visível só para você.") : "Esta função está em construção."}
         {" "}As imagens e os vídeos são criados na sua conta do Google Flow, pela extensão do ClipGringa.
         {!access.admin ? <>{" "}Se algo não sair como esperado, <button type="button" className="underline underline-offset-2" onClick={() => window.dispatchEvent(new Event(OPEN_SUGGESTION_EVENT))}>conte pra gente</button>.</> : null}
       </p>
