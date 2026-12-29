@@ -127,7 +127,7 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
             <div className="space-y-5" data-testid="looks-studio">
               {!policyOk ? <PolicyNotice onAccept={acceptPolicy} /> : null}
               <TestNotice access={access} onChanged={setAccess} />
-              {/* No celular o menu lateral não aparece: as quatro páginas ficam aqui. */}
+              {/* No celular o menu lateral não aparece: as páginas do Looks ficam aqui. */}
               <nav aria-label="Páginas do Looks com IA" className="flex flex-wrap gap-1 md:hidden">
                 {LOOK_PAGES.map((item) => (
                   <Link key={item.id} href={item.href} aria-current={item.id === page.id ? "page" : undefined} className={`${chip(item.id === page.id)} inline-flex items-center`}>

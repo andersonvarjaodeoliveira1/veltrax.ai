@@ -6,8 +6,15 @@ export type LookProduct = { id: string; name: string; code: string; link: string
 export type LookReview = "" | "approved" | "rejected";
 export type LookItem = {
   id: string; file: string; kind: "video" | "image"; size: number; created_at: string | null; posted: boolean; review: LookReview;
+  /** Veio do corte simples de outro vídeo da galeria. */
+  cut?: boolean;
   run_id: string; influencer: string; product: { id: string; name: string; code: string; has_image: boolean };
 };
+/** `vazio`: sem vídeos; `pronto`: nada postado ainda; `andamento`: parte postada; `concluido`: tudo postado. */
+export type PostFlowState = "vazio" | "pronto" | "andamento" | "concluido";
+export type PostFlowItem = { id: string; file: string; size: number; posted: boolean; influencer: string; product: { name: string; code: string; link: string } };
+export type PostFlow = { id: string; name: string; influencer: string; caption: string; created_at: string | null; total: number; posted: number; state: PostFlowState; items?: PostFlowItem[] };
+export type PostFlowFields = { name?: string; influencer?: string; caption?: string; video_ids?: string[] };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -40,6 +47,14 @@ export const looksApi = {
   startRun: (productId: string, influencer: string, poses: string[]) => call<{ id: string; package: string }>("runs", json("POST", { product_id: productId, influencer, poses })),
   gallery: () => call<{ items: LookItem[] }>("gallery"),
   mark: (id: string, fields: { posted?: boolean; review?: LookReview }) => call<{ ok: boolean }>(`gallery/${id}`, json("POST", fields)),
+  /** Corte simples: grava um vídeo novo só com os pedaços que ficaram (`keep`, em segundos do original). */
+  cut: (id: string, keep: [number, number][], replace: boolean) => call<{ id: string; file: string; seconds: number; replaced: boolean }>(`gallery/${id}/cut`, json("POST", { keep, replace })),
+  postFlows: () => call<{ flows: PostFlow[]; limit: number }>("posts"),
+  postFlow: (id: string) => call<{ flow: PostFlow }>(`posts/${id}`),
+  createPostFlow: (fields: PostFlowFields) => call<{ flow: PostFlow }>("posts", json("POST", fields)),
+  updatePostFlow: (id: string, fields: PostFlowFields) => call<{ flow: PostFlow }>(`posts/${id}`, json("PUT", fields)),
+  duplicatePostFlow: (id: string) => call<{ id: string }>(`posts/${id}/duplicate`, { method: "POST" }),
+  deletePostFlow: (id: string) => call<{ ok: boolean }>(`posts/${id}`, { method: "DELETE" }),
 };
 
 /** Lê a foto e devolve uma descrição curta da roupa (em inglês, como os prompts). Usa a mesma leitura de produto do Avatar influencer. */

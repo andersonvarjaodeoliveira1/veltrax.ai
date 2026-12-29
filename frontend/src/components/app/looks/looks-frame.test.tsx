@@ -72,7 +72,7 @@ it("cada página tem o seu título, e o fluxo fica montado (escondido) fora da p
   expect(nav.push).toHaveBeenLastCalledWith("/looks");
 
   const pages = within(screen.getByRole("navigation", { name: "Páginas do Looks com IA" }));
-  expect(pages.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/looks", "/looks/vitrine", "/looks/prompts", "/looks/galeria"]);
+  expect(pages.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/looks", "/looks/vitrine", "/looks/prompts", "/looks/galeria", "/looks/postagem"]);
   expect(pages.getByRole("link", { name: /Prompts/ })).toHaveAttribute("aria-current", "page");
 });
 
