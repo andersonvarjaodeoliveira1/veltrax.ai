@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
-const api = vi.hoisted(() => ({ startRun: vi.fn(), image: vi.fn(async () => "data:image/jpeg;base64,AAAA"), push: vi.fn(), addProduct: vi.fn(), updateProduct: vi.fn(), describe: vi.fn() }));
+const api = vi.hoisted(() => ({ startRun: vi.fn(), image: vi.fn(async () => "data:image/jpeg;base64,AAAA"), push: vi.fn(), addProduct: vi.fn(), updateProduct: vi.fn(), describe: vi.fn(), person: vi.fn() }));
 vi.mock("@/lib/looks-api", async (original) => ({
   ...(await original<typeof import("@/lib/looks-api")>()),
-  looksApi: { startRun: api.startRun, addProduct: api.addProduct, updateProduct: api.updateProduct }, productImageData: api.image, describeLook: api.describe,
+  looksApi: { startRun: api.startRun, addProduct: api.addProduct, updateProduct: api.updateProduct }, productImageData: api.image, describeLook: api.describe, describePerson: api.person,
 }));
+vi.mock("@/lib/influencer-models", async (original) => ({ ...(await original<typeof import("@/lib/influencer-models")>()), fileToDataUrl: async () => "data:image/jpeg;base64,AVATAR" }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/flow-push", () => ({ pushFlowPackage: api.push }));
 vi.mock("@/hooks/use-flow-connection", () => ({ useFlowConnection: () => ({ state: "connected", account: { plan: "Ultra", credits: 100, seenAt: 1 } }) }));
@@ -33,7 +34,7 @@ beforeEach(() => {
   onResults.mockReset(); onOpenGallery.mockReset();
   window.localStorage.clear();
   Object.assign(URL, { createObjectURL: vi.fn(() => "blob:foto"), revokeObjectURL: vi.fn() });
-  api.addProduct.mockReset(); api.updateProduct.mockReset().mockResolvedValue({ product: {} }); api.describe.mockReset().mockResolvedValue("");
+  api.addProduct.mockReset(); api.updateProduct.mockReset().mockResolvedValue({ product: {} }); api.describe.mockReset().mockResolvedValue(""); api.person.mockReset().mockResolvedValue("");
   api.push.mockReset().mockResolvedValue(true);
   api.startRun.mockReset().mockImplementation(async (productId: string) => productId === "p1"
     ? { id: "aaaaaaaa-0000-0000-0000-000000000001", package: "Look aaaaaaaa Conjunto rosa com Camila" }
@@ -210,4 +211,19 @@ it("influencer descrita à mão entra no prompt, e o link leva para dar nome e I
   await flush();
   expect(api.startRun).toHaveBeenCalledWith("p2", "Naty", ["Giro completo"]);
   expect(JSON.parse(api.push.mock.calls[0][0] as string).videos[0].scenes[0].imagePrompt).toContain("mulher brasileira, 27 anos, cabelo ruivo comprido");
+});
+
+it("pode subir a foto do avatar em Outra: a foto vira o rosto e a IA escreve o Como ela é", async () => {
+  api.person.mockResolvedValue("brazilian woman, 27 years old, long red hair");
+  open();
+  fireEvent.click(screen.getByRole("radio", { name: "Outra" }));
+  expect(screen.getByTestId("looks-avatar-add")).toHaveTextContent("Enviar foto");
+  const photo = new File(["x"], "avatar.jpg", { type: "image/jpeg" });
+  fireEvent.change(screen.getByLabelText("Foto do avatar"), { target: { files: [photo] } });
+  await flush();
+  expect(screen.getByAltText("Foto do avatar")).toHaveAttribute("src", "data:image/jpeg;base64,AVATAR");
+  expect(screen.getByLabelText("Como ela é")).toHaveValue("brazilian woman, 27 years old, long red hair");
+  expect(screen.getByRole("radio", { name: "Outra" })).toBeChecked();
+  // A foto e a descrição ficam lembradas para a próxima vez.
+  expect(JSON.parse(window.localStorage.getItem("cg-looks-influencer") || "{}")).toMatchObject({ id: "outra", look: "brazilian woman, 27 years old, long red hair", photo: "data:image/jpeg;base64,AVATAR" });
 });

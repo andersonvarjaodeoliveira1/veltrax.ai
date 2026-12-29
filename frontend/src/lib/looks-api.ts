@@ -52,6 +52,16 @@ export async function describeLook(image: Blob): Promise<string> {
   return typeof data.look === "string" ? data.look : "";
 }
 
+/** Lê a foto do avatar e devolve a descrição de como a pessoa é (em inglês, como os prompts). */
+export async function describePerson(image: Blob): Promise<string> {
+  const form = new FormData();
+  form.append("images", image, "avatar.jpg");
+  const response = await fetch("/api/multiplier/clone/person-look", { method: "POST", body: form });
+  const data = (await response.json().catch(() => ({}))) as { look?: unknown; detail?: unknown };
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Não consegui ler a foto agora.");
+  return typeof data.look === "string" ? data.look : "";
+}
+
 /** A foto do produto como data URL, para ir de referência no pacote do Flow. */
 export async function productImageData(id: string): Promise<string> {
   const response = await fetch(productImageUrl(id), { cache: "no-store" });

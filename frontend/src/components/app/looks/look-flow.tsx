@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ImagePlus, Loader2, Pencil, Play, Square } from "lucide-react";
+import { Check, ImagePlus, Loader2, Pencil, Play, Square, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { FlowRunPanel, type FlowProgress } from "@/components/app/flow-run-panel";
 import { useFlowConnection } from "@/hooks/use-flow-connection";
 import { FLOW_CHOICES, LOWER_PRIORITY, defaultFlowCategory, effectiveFlowId, saveFlowCategory, visibleFlowChoices } from "@/lib/flow-models";
 import { pushFlowPackage } from "@/lib/flow-push";
-import { loadModels } from "@/lib/influencer-models";
+import { fileToDataUrl, loadModels } from "@/lib/influencer-models";
 import { LOOK_POSES, buildLookPackage, lookFilePrefix, lookPersonas, productNameFromFile, type LookPersona } from "@/lib/look-prompts";
-import { describeLook, looksApi, productImageData, productImageUrl, type LookProduct } from "@/lib/looks-api";
+import { describeLook, describePerson, looksApi, productImageData, productImageUrl, type LookProduct } from "@/lib/looks-api";
 import { takeKind, takeTag, withTake, type TakeKind } from "@/lib/take-kinds";
 import { card, chip, field, label, primary, quiet } from "./ui";
 
@@ -23,10 +23,10 @@ type QueueState = "fila" | "enviando" | "gerando" | "pronto" | "erro";
 type QueueItem = { product: LookProduct; state: QueueState; note: string; runId: string };
 const STATE_TEXT: Record<QueueState, string> = { fila: "Na fila", enviando: "Enviando ao Flow", gerando: "Gerando no Flow", pronto: "Pronto", erro: "Parou" };
 const NO_EXTENSION = "Não encontrei a extensão do Flow neste navegador. Ligue a extensão em Conectar ao Flow e envie de novo.";
-type Choice = { id: string; name: string; look: string };
+type Choice = { id: string; name: string; look: string; photo: string };
 
 function savedChoice(): Choice {
-  try { const value = JSON.parse(window.localStorage.getItem(CHOICE_KEY) || "null") as Partial<Choice> | null; return { id: String(value?.id || ""), name: String(value?.name || ""), look: String(value?.look || "") }; } catch { return { id: "", name: "", look: "" }; }
+  try { const value = JSON.parse(window.localStorage.getItem(CHOICE_KEY) || "null") as Partial<Choice> | null; return { id: String(value?.id || ""), name: String(value?.name || ""), look: String(value?.look || ""), photo: typeof value?.photo === "string" ? value.photo : "" }; } catch { return { id: "", name: "", look: "", photo: "" }; }
 }
 
 /**
@@ -43,19 +43,39 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
   // Influencer: a da última vez; na primeira, a primeira de Meus modelos ou a primeira pronta. Nunca começa vazio.
   const [personas, setPersonas] = useState<LookPersona[]>(() => lookPersonas([]));
   const [personaId, setPersonaId] = useState(() => lookPersonas([])[0]?.id ?? "outra");
-  const [custom, setCustom] = useState({ name: "", look: "" });
+  const [custom, setCustom] = useState({ name: "", look: "", photo: "" });
+  const [readingPersona, setReadingPersona] = useState(false);
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const customRef = useRef(custom);
+  customRef.current = custom;
   useEffect(() => {
     const list = lookPersonas(loadModels());
     const saved = savedChoice();
     setPersonas(list);
-    setCustom({ name: saved.name, look: saved.look });
+    setCustom({ name: saved.name, look: saved.look, photo: saved.photo });
     setPersonaId(saved.id === "outra" && saved.look.trim() ? "outra" : list.some((item) => item.id === saved.id) ? saved.id : list[0]?.id ?? "outra");
   }, []);
   const remember = (id: string, values = custom) => { try { window.localStorage.setItem(CHOICE_KEY, JSON.stringify({ id, ...values })); } catch { /* só não lembra */ } };
   const choose = (id: string) => { setPersonaId(id); remember(id); };
-  const describe = (values: { name: string; look: string }) => { setCustom(values); remember("outra", values); };
+  const describe = (values: { name: string; look: string; photo: string }) => { setCustom(values); customRef.current = values; remember("outra", values); };
+  // Foto do avatar: a pessoa pode subir a própria foto; ela fica guardada neste navegador e a IA escreve "Como ela é".
+  const addAvatar = async (file: File) => {
+    if (!IMAGE_TYPES.includes(file.type)) { toast.error("Envie a foto do avatar em PNG, JPG ou WebP."); return; }
+    try {
+      const photo = await fileToDataUrl(file, 512);
+      describe({ ...customRef.current, photo });
+      setPersonaId("outra");
+      remember("outra", { ...customRef.current, photo });
+      setReadingPersona(true);
+      try {
+        const look = await describePerson(file);
+        if (look) describe({ ...customRef.current, look });
+      } catch { /* sem leitura: a pessoa escreve em "Como ela é" */ }
+    } catch { toast.error("Não consegui abrir a foto do avatar."); }
+    setReadingPersona(false);
+  };
   const persona: LookPersona | null = personaId === "outra"
-    ? (custom.look.trim() ? { id: "outra", name: custom.name.trim() || "Influencer", look: custom.look.trim(), setting: "", group: "Outra" } : null)
+    ? (custom.look.trim() ? { id: "outra", name: custom.name.trim() || "Influencer", look: custom.look.trim(), setting: "", group: "Outra", photo: custom.photo || undefined } : null)
     : personas.find((item) => item.id === personaId) ?? null;
 
   // Produtos: os da vitrine, mais as fotos soltas, coladas ou escolhidas aqui (que entram na vitrine e já ficam marcadas).
@@ -285,33 +305,71 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
       <div className={`${card} grid gap-4 p-5`} data-testid="looks-step-persona">
         <div>
           <StepTitle n={2} done={Boolean(persona)}>Influencer</StepTitle>
-          <p className="mt-1 text-sm text-white/60">Quem veste os looks. Fica lembrada para a próxima vez. <Link href="/influencer" className="underline underline-offset-2">Criar a minha</Link></p>
+          <p className="mt-1 text-sm text-white/60">Quem veste os looks. Fica lembrada para a próxima vez. Pode subir a sua foto também. <Link href="/influencer" className="underline underline-offset-2">Criar a minha</Link></p>
         </div>
-        <div role="radiogroup" aria-label="Influencer" className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8">
-          {personas.map((item) => {
-            const on = personaId === item.id;
-            return (
-              <button key={item.id} type="button" role="radio" aria-checked={on} onClick={() => choose(item.id)} className={`relative overflow-hidden rounded-[12px] border text-left ${on ? "border-white/60" : "border-white/10"}`}>
-                {item.photo
-                  // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={item.photo} alt="" loading="lazy" className={`aspect-square w-full bg-black/40 object-cover ${on ? "" : "opacity-70"}`} />
-                  : <span aria-hidden className="grid aspect-square w-full place-items-center bg-white/5 text-lg text-white/60">{item.name.slice(0, 1).toUpperCase()}</span>}
-                <span className="block truncate px-2 py-1.5 text-[11px] text-white/80">{item.name}</span>
-                {on ? <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-white text-black"><Check className="size-3" /></span> : null}
-              </button>
-            );
-          })}
-          <button type="button" role="radio" aria-checked={personaId === "outra"} onClick={() => choose("outra")} className={`overflow-hidden rounded-[12px] border text-left ${personaId === "outra" ? "border-white/60" : "border-white/10"}`}>
-            <span aria-hidden className="grid aspect-square w-full place-items-center bg-white/5 text-white/60"><Pencil className="size-5" /></span>
-            <span className="block truncate px-2 py-1.5 text-[11px] text-white/80">Outra</span>
-          </button>
-        </div>
+        {(["Meus modelos", "Prontas"] as const).map((groupName) => {
+          const list = personas.filter((item) => item.group === groupName);
+          if (!list.length) return null;
+          const isReady = groupName === "Prontas";
+          return (
+            <div key={groupName} className="grid gap-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/45">{groupName}</p>
+              <div role="radiogroup" aria-label={isReady ? "Influencer" : `Influencer — ${groupName}`} className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8">
+                {list.map((item) => {
+                  const on = personaId === item.id;
+                  return (
+                    <button key={item.id} type="button" role="radio" aria-checked={on} onClick={() => choose(item.id)} className={`relative overflow-hidden rounded-[12px] border text-left ${on ? "border-white/60" : "border-white/10"}`}>
+                      {item.photo
+                        // eslint-disable-next-line @next/next/no-img-element
+                        ? <img src={item.photo} alt="" loading="lazy" className={`aspect-square w-full bg-black/40 object-cover ${on ? "" : "opacity-70"}`} />
+                        : <span aria-hidden className="grid aspect-square w-full place-items-center bg-white/5 text-lg text-white/60">{item.name.slice(0, 1).toUpperCase()}</span>}
+                      <span className="block truncate px-2 py-1.5 text-[11px] text-white/80">{item.name}</span>
+                      {on ? <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-white text-black"><Check className="size-3" /></span> : null}
+                    </button>
+                  );
+                })}
+                {isReady ? (
+                  <button type="button" role="radio" aria-checked={personaId === "outra"} onClick={() => choose("outra")} className={`relative overflow-hidden rounded-[12px] border text-left ${personaId === "outra" ? "border-white/60" : "border-white/10"}`}>
+                    {custom.photo
+                      // eslint-disable-next-line @next/next/no-img-element
+                      ? <img src={custom.photo} alt="" className="aspect-square w-full bg-black/40 object-cover" />
+                      : <span aria-hidden className="grid aspect-square w-full place-items-center bg-white/5 text-white/60"><Pencil className="size-5" /></span>}
+                    <span className="block truncate px-2 py-1.5 text-[11px] text-white/80">{custom.name.trim() || "Outra"}</span>
+                    {personaId === "outra" ? <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-white text-black"><Check className="size-3" /></span> : null}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
         {personaId === "outra" ? (
-          <div className="grid gap-3 sm:grid-cols-[200px_1fr]">
-            <div className="grid content-start gap-1"><label htmlFor="look-persona-name" className={label}>Nome</label><input id="look-persona-name" value={custom.name} onChange={(event) => describe({ ...custom, name: event.target.value })} maxLength={40} className={field} /></div>
-            <div className="grid gap-1">
-              <label htmlFor="look-persona-look" className={label}>Como ela é</label>
-              <textarea id="look-persona-look" value={custom.look} onChange={(event) => describe({ ...custom, look: event.target.value })} rows={2} maxLength={400} placeholder="Ex.: mulher brasileira, 27 anos, cabelo ruivo comprido, pele clara, olhos verdes" className={field} />
+          <div className="grid gap-3 rounded-[14px] border border-white/10 bg-black/20 p-3 sm:grid-cols-[112px_1fr]" data-testid="looks-persona-outra">
+            <input ref={avatarInput} type="file" accept={IMAGE_TYPES.join(",")} className="sr-only" aria-label="Foto do avatar" tabIndex={-1}
+              onChange={(event) => { const file = event.target.files?.[0]; if (file) void addAvatar(file); event.target.value = ""; }} />
+            <div className="grid content-start gap-2">
+              {custom.photo ? (
+                <div className="relative overflow-hidden rounded-[14px] border border-white/10">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={custom.photo} alt="Foto do avatar" className="aspect-square w-full bg-black/40 object-cover" />
+                  <button type="button" aria-label="Tirar a foto do avatar" title="Tirar a foto" onClick={() => describe({ ...custom, photo: "" })} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/70 text-white"><X className="size-3.5" /></button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => avatarInput.current?.click()} data-testid="looks-avatar-add"
+                  className="grid aspect-square place-items-center rounded-[14px] border border-dashed border-white/25 bg-black/20 p-2 text-center text-[11px] text-white/70">
+                  <span className="grid justify-items-center gap-1"><ImagePlus className="size-5" aria-hidden />Enviar foto</span>
+                </button>
+              )}
+              <button type="button" onClick={() => avatarInput.current?.click()} className={`${quiet} min-h-8 px-2 text-xs`}>{custom.photo ? "Trocar foto" : "Escolher do computador"}</button>
+            </div>
+            <div className="grid content-start gap-2">
+              <div className="grid gap-1"><label htmlFor="look-persona-name" className={label}>Nome</label><input id="look-persona-name" value={custom.name} onChange={(event) => describe({ ...custom, name: event.target.value })} maxLength={40} className={field} /></div>
+              <div className="grid gap-1">
+                <label htmlFor="look-persona-look" className={label}>Como ela é</label>
+                <textarea id="look-persona-look" value={custom.look} onChange={(event) => describe({ ...custom, look: event.target.value })} rows={2} maxLength={400} placeholder="Ex.: mulher brasileira, 27 anos, cabelo ruivo comprido, pele clara, olhos verdes" className={field} />
+              </div>
+              <p className="flex items-start gap-1.5 text-xs leading-relaxed text-white/50" data-testid="looks-avatar-hint">
+                {readingPersona ? <><Loader2 className="mt-0.5 size-3 shrink-0 animate-spin" aria-hidden /> Lendo a foto e escrevendo como ela é…</> : custom.photo ? "A foto fica guardada como o rosto do avatar, e o texto acima é o que vai no prompt. Você pode mudar o texto." : "Enviar uma foto preenche “Como ela é” sozinho. PNG, JPG ou WebP."}
+              </p>
             </div>
           </div>
         ) : null}
@@ -344,7 +402,7 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
           </select>
         </div>
       </div>
-      <p className="text-xs leading-relaxed text-white/50">Deixe esta aba aberta enquanto a fila roda. Ao postar, marque o vídeo como conteúdo gerado por IA: o TikTok e a Shopee exigem.</p>
+      <p className="text-xs leading-relaxed text-white/50">Deixe esta aba aberta enquanto a fila roda. Ao postar, marque o vídeo como conteúdo gerado por IA: o TikTok e a Shopee exigem. Use imagens de terceiros (fotos de pessoas, marcas ou bancos de imagens) só com autorização: cada conta responde pelos atos das suas contas e é contra a política do ClipGringa usá-las sem autorização.</p>
 
       {queue.length > 0 ? (
         <div className={`${card} p-5`} data-testid="looks-queue">
