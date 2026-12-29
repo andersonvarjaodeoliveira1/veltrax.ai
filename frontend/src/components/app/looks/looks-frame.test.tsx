@@ -30,6 +30,7 @@ async function open(path: string) {
 beforeEach(() => {
   window.sessionStorage.clear();
   window.localStorage.clear();
+  window.localStorage.setItem("cg-looks-guia-visto", "1");   // o passo a passo já foi visto; os testes dele tiram a marca
   nav.push.mockReset();
   api.status.mockReset().mockResolvedValue({ can_view: true, admin: true, open: false, audience: "admin" });
   api.setAudience.mockReset().mockResolvedValue({ ok: true, audience: "members" });
@@ -136,4 +137,54 @@ it("mostra a política de imagens ao entrar e guarda o aceite desta conta", asyn
   view.unmount();
   await open("/looks/vitrine");
   expect(screen.queryByTestId("looks-policy")).toBeNull();
+});
+
+it("o passo a passo abre sozinho na primeira visita, anda pelos cinco passos e não volta a abrir", async () => {
+  window.localStorage.removeItem("cg-looks-guia-visto");
+  const view = await open("/looks");
+  const guide = () => screen.getByTestId("looks-guide");
+  expect(within(guide()).getByRole("heading", { name: "Como usar o Looks, passo 1 de 5" })).toBeInTheDocument();
+  expect(within(guide()).getByText("Solte a foto do produto")).toBeInTheDocument();
+  expect(within(guide()).queryByRole("button", { name: "Voltar" })).toBeNull();
+  for (const title of ["Espere o Flow criar os vídeos", "Confira e corte o que ficou ruim", "Monte o lote de postagem", "Leve para o celular e poste"]) {
+    fireEvent.click(within(guide()).getByRole("button", { name: "Próximo" }));
+    expect(within(guide()).getByText(title)).toBeInTheDocument();
+  }
+  expect(within(guide()).getByRole("heading", { name: "Como usar o Looks, passo 5 de 5" })).toBeInTheDocument();
+  fireEvent.click(within(guide()).getByRole("button", { name: "Voltar" }));
+  expect(within(guide()).getByText("Monte o lote de postagem")).toBeInTheDocument();
+  fireEvent.click(within(guide()).getByRole("button", { name: "Próximo" }));
+  fireEvent.click(within(guide()).getByRole("button", { name: "Entendi" }));
+  expect(screen.queryByTestId("looks-guide")).toBeNull();
+  expect(window.localStorage.getItem("cg-looks-guia-visto")).toBe("1");
+
+  view.unmount();
+  await open("/looks/galeria");
+  expect(screen.queryByTestId("looks-guide")).toBeNull();
+});
+
+it("o botão Como usar reabre o passo a passo em qualquer página, e cada passo leva à página dele", async () => {
+  await open("/looks/vitrine");
+  expect(screen.queryByTestId("looks-guide")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Como usar o Looks" }));
+  const guide = screen.getByTestId("looks-guide");
+  for (let i = 0; i < 3; i++) fireEvent.click(within(guide).getByRole("button", { name: "Próximo" }));
+  fireEvent.click(within(guide).getByRole("button", { name: "Abrir a Postagem" }));
+  expect(nav.push).toHaveBeenCalledWith("/looks/postagem");
+  expect(screen.queryByTestId("looks-guide")).toBeNull();
+});
+
+it("para o membro, o passo a passo espera o tutorial de entrada da conta terminar", async () => {
+  window.localStorage.removeItem("cg-looks-guia-visto");
+  api.status.mockResolvedValue({ can_view: true, admin: false, open: true });
+  const view = await open("/looks");
+  expect(screen.queryByTestId("looks-guide")).toBeNull();   // o tutorial de entrada ainda não foi visto
+  view.unmount();
+
+  window.localStorage.setItem("gv-setup-tutorial-done", "1");
+  await open("/looks");
+  expect(screen.getByTestId("looks-guide")).toBeInTheDocument();
+  fireEvent.click(within(screen.getByTestId("looks-guide")).getByRole("button", { name: "Pular" }));
+  expect(screen.queryByTestId("looks-guide")).toBeNull();
+  expect(window.localStorage.getItem("cg-looks-guia-visto")).toBe("1");
 });

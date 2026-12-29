@@ -37,6 +37,8 @@ it("abre no QR code e explica as duas opções lado a lado", () => {
   expect(within(box).getByText(/Só Android\./)).toBeInTheDocument();
   expect(within(box).getByText("1. No celular, ative a Depuração USB (Configurações, Opções do desenvolvedor).")).toBeInTheDocument();
   expect(within(box).getByText(/O cabo só copia os vídeos\./)).toBeInTheDocument();
+  expect(within(box).getByText("Como ativar a Depuração USB")).toBeInTheDocument();
+  expect(within(box).getByText("2. Toque 7 vezes em Número da versão (na Samsung fica em Informações do software).")).toBeInTheDocument();
   expect(window.sessionStorage.getItem("cg-looks-celular")).toBe("usb");
 });
 

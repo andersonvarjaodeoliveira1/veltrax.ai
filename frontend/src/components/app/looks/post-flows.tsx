@@ -52,9 +52,11 @@ export function PostFlows({ items, onGalleryChanged, onOpenGallery }: { items: L
     if (!id) void reload();
   }, [reload]);
 
-  async function create() {
+  // Os vídeos prontos: da Galeria, ainda não postados e não descartados, do mais antigo para o mais novo.
+  const ready = useMemo(() => (items ?? []).filter((item) => item.kind === "video" && !item.posted && item.review !== "rejected").map((item) => item.id).reverse().slice(0, MAX_VIDEOS), [items]);
+  async function create(videoIds: string[] = []) {
     setBusy(true);
-    try { const made = await looksApi.createPostFlow({}); open(made.flow.id); } catch (e) { toast.error((e as Error).message); }
+    try { const made = await looksApi.createPostFlow(videoIds.length ? { video_ids: videoIds } : {}); open(made.flow.id); } catch (e) { toast.error((e as Error).message); }
     setBusy(false);
   }
   async function duplicate(flow: PostFlow) {
@@ -73,14 +75,24 @@ export function PostFlows({ items, onGalleryChanged, onOpenGallery }: { items: L
         <p className="min-w-0 flex-1 text-sm leading-relaxed text-white/70">
           {flows ? `${plural(flows.length, "fluxo", "fluxos")}. ` : ""}Cada fluxo é um lote de vídeos prontos de uma influencer, com a legenda, para você postar pelo celular.
         </p>
-        <button type="button" onClick={() => void create()} disabled={busy} className={primary}>Criar fluxo</button>
+        {ready.length > 0 ? (
+          <>
+            <button type="button" onClick={() => void create()} disabled={busy} className={quiet}>Criar fluxo vazio</button>
+            <button type="button" onClick={() => void create(ready)} disabled={busy} className={primary}>Criar lote com {plural(ready.length, "vídeo pronto", "vídeos prontos")}</button>
+          </>
+        ) : <button type="button" onClick={() => void create()} disabled={busy} className={primary}>Criar fluxo</button>}
       </div>
       {error ? <p className="rounded-[14px] border border-[#E5484D]/30 bg-[#E5484D]/10 p-4 text-sm text-white/85">Não consegui carregar os fluxos: {error}</p> : null}
       {flows === null ? <div className={`${card} h-32 animate-pulse`} aria-label="Carregando os fluxos" /> : null}
       {flows && flows.length === 0 && !error ? (
         <div className={`${card} p-6`}>
           <p className="text-sm font-medium text-white">Nenhum fluxo ainda</p>
-          <p className="mt-1 text-sm leading-relaxed text-white/70">Crie um fluxo, escolha os vídeos da Galeria e escreva a legenda. Depois abra o lote no celular e poste um por um, sem procurar arquivo.</p>
+          <p className="mt-1 text-sm leading-relaxed text-white/70">
+            {ready.length > 0
+              ? `Você tem ${plural(ready.length, "vídeo pronto", "vídeos prontos")} na Galeria. Um clique monta o lote com eles, e depois é só escrever a legenda e abrir no celular.`
+              : "Os vídeos entram aqui depois que o Flow termina os looks. Com vídeos na Galeria, um clique monta o lote."}
+          </p>
+          {ready.length === 0 && items ? <button type="button" onClick={onOpenGallery} className={`${quiet} mt-3`}>Abrir a Galeria</button> : null}
         </div>
       ) : null}
       <ul className="space-y-2">

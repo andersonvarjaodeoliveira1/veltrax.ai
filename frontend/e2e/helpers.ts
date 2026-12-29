@@ -48,7 +48,11 @@ export async function signIn(page: Page, email: string, password: string) {
 /** Conta nova abre com o tutorial de quatro passos por cima da tela; marca como já visto antes de a página carregar. */
 export async function skipTutorial(page: Page) {
   await page.addInitScript(() => {
-    try { window.localStorage.setItem("gv-setup-tutorial-done", "1"); } catch { /* sem armazenamento */ }
+    try {
+      window.localStorage.setItem("gv-setup-tutorial-done", "1");
+      // O passo a passo do Looks também abre sozinho na primeira visita; o teste dele não usa este atalho.
+      window.localStorage.setItem("cg-looks-guia-visto", "1");
+    } catch { /* sem armazenamento */ }
   });
 }
 
