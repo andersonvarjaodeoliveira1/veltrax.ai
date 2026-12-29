@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seed, signIn } from "./helpers";
+import { seed, signIn, skipTutorial } from "./helpers";
 
 // Caminho do membro ao entrar: cada tela abre sem erro, sem tela de "deu errado" e sem erro grave no console.
 const IGNORAR = [
@@ -69,4 +69,32 @@ test("membro vê o tutorial de 4 passos e consegue pular", async ({ page }) => {
   await expect(dialog).toBeHidden();
   // pular guarda que já viu, então não reabre
   expect(await page.evaluate(() => window.localStorage.getItem("gv-setup-tutorial-done"))).toBe("1");
+});
+
+// Pedido do dono em 29/12: as ideias prontas do Avatar influencer ficavam numa galeria à parte, no fim da tela, com
+// outra linha de filtros. Agora ficam dentro do passo 2 (tipo de vídeo) e seguem o tipo escolhido.
+test("Avatar influencer: as ideias prontas ficam junto do tipo de vídeo e preenchem o texto", async ({ page }) => {
+  test.setTimeout(120_000);
+  await skipTutorial(page);
+  await signIn(page, seed.regular.email, seed.regular.password);
+  await page.goto("/influencer", { waitUntil: "domcontentloaded" });
+  const passo = page.getByTestId("home-niche");
+  const ideias = passo.getByTestId("influencer-examples").getByRole("button", { name: /^Usar esta ideia/ });
+  await expect(ideias).toHaveCount(10);
+  await expect(page.getByRole("button", { name: "Recriar" })).toHaveCount(0);
+  await expect(page.getByText("Conferindo a sua conta")).toHaveCount(0, { timeout: 30_000 });   // tela de abertura do avatar
+  const foto = async (nome: string) => { if (!process.env.FOTO_INFLUENCER) return; await page.waitForTimeout(3000); await passo.evaluate((el) => el.scrollIntoView({ block: "start" })); await page.screenshot({ path: `/tmp/${nome}.png` }); };
+  await foto("influencer-ideias");
+
+  await passo.getByRole("group", { name: "Nicho (opcional)" }).getByRole("button", { name: /Shopee/ }).click();
+  await expect(passo.getByText("Ideias prontas para Shopee:")).toBeVisible();
+  await expect(ideias).toHaveCount(2);
+  await ideias.first().click();
+  await expect(page.getByLabel("Descreva a influencer")).toHaveValue(/22 anos/);
+  await foto("influencer-ideias-shopee");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(ideias.first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await foto("influencer-ideias-celular");
 });

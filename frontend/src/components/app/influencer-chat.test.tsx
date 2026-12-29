@@ -23,7 +23,7 @@ it("suggests the right spelling and searches again when clicked", async () => {
   window.localStorage.clear();
   const user = userEvent.setup();
   render(<InfluencerChat />);
-  await user.click((await screen.findAllByRole("button", { name: /Skill/ }))[0]);
+  await user.click((await screen.findAllByRole("button", { name: /Usar esta ideia/ }))[0]);
   await user.click(screen.getAllByRole("button", { name: "Criar a influencer" }).slice(-1)[0]);
   await user.click(await screen.findByRole("button", { name: /Escrever o nome do produto/ }));
   await user.type(screen.getByLabelText("Escrever o nome do produto"), "wepink");
@@ -43,7 +43,7 @@ it("searches a product by name and shows the photo before using it", async () =>
   }));
   const user = userEvent.setup();
   render(<InfluencerChat />);
-  const card = (await screen.findAllByRole("button", { name: /Skill/ }))[0];
+  const card = (await screen.findAllByRole("button", { name: /Usar esta ideia/ }))[0];
   await user.click(card);
   await user.click(screen.getAllByRole("button", { name: "Criar a influencer" }).slice(-1)[0]);
   const byName = await screen.findByRole("button", { name: /Escrever o nome do produto/ }, { timeout: 5000 });
@@ -86,7 +86,7 @@ it("without a product the AI creates one, and Editar redoes the brief with the n
   window.localStorage.clear();
   const user = userEvent.setup();
   render(<InfluencerChat />);
-  await user.click((await screen.findAllByRole("button", { name: /Skill/ }))[0]);
+  await user.click((await screen.findAllByRole("button", { name: /Usar esta ideia/ }))[0]);
   await user.click(screen.getAllByRole("button", { name: "Criar a influencer" }).slice(-1)[0]);
   await user.click(await screen.findByRole("button", { name: "Não tenho" }));
   expect(await screen.findByTestId("chat-approval")).toHaveTextContent("Creme Lumi");
@@ -111,7 +111,7 @@ it("after the brief, the composer takes a change and folds it into the influence
   window.localStorage.clear();
   const user = userEvent.setup();
   render(<InfluencerChat />);
-  await user.click((await screen.findAllByRole("button", { name: /Skill/ }))[0]);
+  await user.click((await screen.findAllByRole("button", { name: /Usar esta ideia/ }))[0]);
   await user.click(screen.getAllByRole("button", { name: "Criar a influencer" }).slice(-1)[0]);
   await user.click(await screen.findByRole("button", { name: "Não tenho" }));
   await screen.findByTestId("chat-approval");
@@ -123,13 +123,13 @@ it("after the brief, the composer takes a change and folds it into the influence
   expect(JSON.stringify(bodies[1])).toContain("deixe ela mais morena");
 });
 
-it("fills the prompt when clicking the example photo, without the Recriar button", async () => {
+it("fills the prompt when clicking a ready-made idea", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({}), { status: 200 })));
   window.localStorage.clear();
   const user = userEvent.setup();
   render(<InfluencerChat />);
-  const photo = (await screen.findAllByRole("img", { name: /Mulher de 55 anos/ }))[0];
-  await user.click(photo);
+  const idea = await screen.findByRole("button", { name: /Usar esta ideia: Mulher de 55 anos/ });
+  await user.click(idea);
   const box = screen.getByLabelText(/Descreva a influencer/) as HTMLTextAreaElement;
   await waitFor(() => expect(box.value).toMatch(/55 anos/));
   expect(box.value.length).toBeGreaterThan(900);

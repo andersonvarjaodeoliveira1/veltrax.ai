@@ -407,6 +407,20 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
   `e2e/looks-teste.spec.ts`. O envio de verdade ao
   Flow, com a foto como referência, só dá para conferir com a extensão e uma conta do Flow.
 
+## Avatar influencer: ideias prontas junto do tipo de vídeo
+
+Pedido do dono em 29/12 (print da galeria de exemplos: "verifica se essa parte é necessária, se não for tenta incluir
+as duas partes em conjunto"). A tela inicial do chat (`components/app/influencer-chat.tsx`, `/influencer`) tinha o passo
+"2 Tipo de vídeo" (Nutra, Dropshipping, Mercado Livre, Infoproduto, Shopee) e, lá no fim, uma galeria de exemplos com
+os mesmos cinco filtros outra vez ("Todos, Nutra…"), fotos que não batiam com o título (presets genéricos) e o texto
+"⚡ Skill" solto. Agora é um bloco só: as ideias (`EXAMPLES` de `lib/influencer-examples.ts`) aparecem dentro do passo 2
+(`data-testid="influencer-examples"` dentro de `home-niche`), como cartões de texto com emoji, título e formato.
+Sem tipo escolhido aparecem as 10, cada uma com a etiqueta do tipo; ao escolher um tipo ficam só as dele
+("Ideias prontas para Shopee:"). Tocar numa ideia preenche o texto do passo 3 e marca o tipo (`recreateExample`).
+As fotos `public/influencers/<id>.jpg` e o `models.json` saíram do repositório (as fotos das modelos prontas, em
+`public/influencers/presets/`, continuam). A página `/influencer/skills` (skills salvas e fixadas) não mudou.
+Testes: `app/influencer/page.test.tsx`, `influencer-chat.test.tsx`, `e2e/membro-passos.spec.ts`.
+
 ## Feedback dos membros (popup e página, vai para o e-mail do dono)
 
 Pedido do dono em 30/11 (popup) e em 16/12 (mandar para o e-mail dele): `components/app/suggestion-popup.tsx` (montado no
