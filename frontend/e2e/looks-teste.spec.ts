@@ -296,7 +296,9 @@ test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de 
   await menu.getByRole("link", { name: "Postagem", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Fluxos de postagem (EM CONSTRUÇÃO)" })).toBeVisible();
   await expect(page.getByText("Nenhum fluxo ainda")).toBeVisible();
-  await page.getByRole("button", { name: "Criar fluxo" }).click();
+  // com vídeos prontos na Galeria, o lote sai com um clique; aqui o teste monta à mão para conferir a escolha
+  await expect(page.getByRole("button", { name: "Criar lote com 2 vídeos prontos" })).toBeVisible();
+  await page.getByRole("button", { name: "Criar fluxo vazio" }).click();
   const editor = page.getByTestId("looks-post-editor");
   const picker = editor.getByTestId("looks-post-videos");
   await expect(picker.getByRole("button", { name: /^Pôr no lote/ })).toHaveCount(2);
@@ -359,4 +361,33 @@ test("administrador corta o pedaço ruim do vídeo e posta o lote pelo fluxo de 
   const flows = await prisma.$queryRawUnsafe<{ id: string }[]>("SELECT id FROM look_post_flows WHERE deleted_at IS NULL");
   await page.goto(`/looks/postagem?fluxo=${flows[0].id}`);
   await expect(page.getByTestId("looks-post-editor").getByLabel("Nome do fluxo")).toHaveValue("Fluxo de postagem 01");
+});
+
+// Passo a passo do Looks (29/12): abre sozinho na primeira visita e volta pelo botão "Como usar".
+test("o passo a passo do Looks abre na primeira visita, leva à página do passo e reabre pelo botão", async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      window.localStorage.setItem("gv-setup-tutorial-done", "1");
+      if (window.sessionStorage.getItem("guia-ja-limpo") !== "1") { window.localStorage.removeItem("cg-looks-guia-visto"); window.sessionStorage.setItem("guia-ja-limpo", "1"); }
+    } catch { /* sem armazenamento */ }
+  });
+  await signIn(page, seed.admin.email, seed.admin.password);
+  await page.goto("/looks");
+  const guide = page.getByTestId("looks-guide");
+  await expect(guide.getByRole("heading", { name: "Como usar o Looks, passo 1 de 5" })).toBeVisible();
+  await expect(guide.getByText("Solte a foto do produto")).toBeVisible();
+  if (process.env.FOTO_LOOKS) await page.screenshot({ path: "/tmp/looks-guia.png" });
+  for (let i = 0; i < 3; i++) await guide.getByRole("button", { name: "Próximo" }).click();
+  await expect(guide.getByText("Monte o lote de postagem")).toBeVisible();
+  await guide.getByRole("button", { name: "Abrir a Postagem" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Fluxos de postagem (EM CONSTRUÇÃO)" })).toBeVisible();
+  await expect(guide).toBeHidden();
+
+  await page.reload();
+  await expect(page.getByTestId("looks-posts")).toBeVisible();
+  await expect(guide).toBeHidden();   // já foi visto: não abre de novo sozinho
+  await page.getByRole("button", { name: "Como usar o Looks" }).click();
+  await expect(guide.getByRole("heading", { name: "Como usar o Looks, passo 1 de 5" })).toBeVisible();
+  await guide.getByRole("button", { name: "Pular" }).click();
+  await expect(guide).toBeHidden();
 });

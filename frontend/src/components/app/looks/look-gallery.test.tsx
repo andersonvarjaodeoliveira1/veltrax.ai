@@ -85,3 +85,15 @@ it("o vídeo tem o botão Cortar, que abre a janela de corte; imagem e descartad
   fireEvent.click(screen.getByRole("button", { name: "Descartados" }));
   expect(screen.queryByRole("button", { name: "Cortar" })).toBeNull();
 });
+
+it("com vídeo pronto, a galeria oferece montar o lote de postagem", () => {
+  const onOpenPosting = vi.fn();
+  const view = render(<LookGallery items={items} error="" onChanged={onChanged} onOpenFlow={() => undefined} onOpenPosting={onOpenPosting} />);
+  expect(screen.getByTestId("looks-ready")).toHaveTextContent("1 vídeo pronto para postar. Monte o lote e leve para o celular.");
+  fireEvent.click(screen.getByRole("button", { name: "Montar lote de postagem" }));
+  expect(onOpenPosting).toHaveBeenCalled();
+  view.unmount();
+
+  render(<LookGallery items={[item("b", { posted: true }), item("c", { review: "rejected" }), item("d", { kind: "image", file: "d.jpg" })]} error="" onChanged={onChanged} onOpenFlow={() => undefined} onOpenPosting={onOpenPosting} />);
+  expect(screen.queryByTestId("looks-ready")).toBeNull();
+});

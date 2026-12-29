@@ -384,6 +384,15 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
   (`next.config.ts`); como a regra vale desde a carga da página, quem chega pelo menu é recarregado no primeiro clique
   em "Conectar o celular" (`usbBlockedByPage`). Não dá para testar sem um Android de verdade: os testes usam um
   celular de mentira (`phone-handoff.test.tsx`) e o e2e confere a liberação do USB e o erro de "nenhum celular".
+- **Passo a passo e atalhos** (pedido do dono em 29/12: "coloca um tutorial e deixa fácil para o membro usar"):
+  `LooksGuide` (`looks-guide.tsx`) mostra o caminho inteiro em cinco passos (foto do produto, esperar o Flow, conferir
+  e cortar, montar o lote, levar ao celular e postar), cada um com o botão que abre a página dele. Abre sozinho na
+  primeira visita ao Looks (`localStorage` `cg-looks-guia-visto`; para o membro, só depois do tutorial de entrada da
+  conta, para não abrir uma janela por cima da outra) e volta pelo botão "Como usar o Looks", que fica em todas as
+  páginas. Atalhos: na Postagem, "Criar lote com N vídeos prontos" monta o lote com os vídeos da Galeria ainda não
+  postados e não descartados (do mais antigo para o mais novo) e já abre a fila; na Galeria, o aviso "N vídeos prontos
+  para postar" leva à Postagem; no cabo USB, "Como ativar a Depuração USB" abre o caminho no Android. No e2e,
+  `skipTutorial` marca o passo a passo como visto.
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
   Flow para multiplicar crédito, fazenda de celulares e robô que controla o celular para postar sozinho no TikTok.
   São formas de burlar a plataforma.

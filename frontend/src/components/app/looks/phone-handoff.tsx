@@ -126,6 +126,16 @@ export function PhoneHandoff({ link, list, connect = connectPhone }: { link: str
                 <li>3. Clique em Conectar o celular e escolha o aparelho.</li>
                 <li>4. No celular, toque em Permitir.</li>
               </ol>
+              <details className="rounded-[10px] border border-white/10 bg-white/5 px-3 py-2 text-xs leading-relaxed text-white/70">
+                <summary className="min-h-6 cursor-pointer text-white/85">Como ativar a Depuração USB</summary>
+                <ol className="mt-2 space-y-1">
+                  <li>1. Abra Configurações e entre em Sobre o telefone.</li>
+                  <li>2. Toque 7 vezes em Número da versão (na Samsung fica em Informações do software).</li>
+                  <li>3. Volte para Configurações e abra Opções do desenvolvedor (em alguns aparelhos fica dentro de Sistema).</li>
+                  <li>4. Ligue a chave Depuração USB e confirme.</li>
+                </ol>
+                <p className="mt-2">Faz uma vez só. Para desligar depois, é a mesma chave.</p>
+              </details>
               {stage.kind === "choosing" ? <p className="text-xs text-white/75" role="status">Escolha o celular na janela do navegador.</p> : null}
               {stage.kind === "allow" ? <p className="text-xs text-[#F5B454]" role="status">Atenção: olhe o celular e toque em Permitir.</p> : null}
               <button type="button" onClick={() => void plug()} disabled={busy} className={`${quiet} w-full`}>

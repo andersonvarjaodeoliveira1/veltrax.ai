@@ -3,9 +3,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { BookOpen } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/page-header";
+import { tutorialDone } from "@/components/app/setup-tutorial";
 import { useSession } from "@/lib/auth-client";
 import { loadModels } from "@/lib/influencer-models";
 import { LOOK_PAGES, lookPageFor, type LookPageId } from "@/lib/look-pages";
@@ -14,6 +16,7 @@ import { looksApi, rememberLooksAccess, type LookAccess, type LookAudience, type
 import { OPEN_SUGGESTION_EVENT } from "@/lib/suggestion";
 import { LOOK_PAGE_ICONS } from "./icons";
 import { LookFlow, MAX_FLOW_POSES } from "./look-flow";
+import { LOOKS_GUIDE_KEY, LooksGuide, looksGuideSeen } from "./looks-guide";
 import { card, chip, primary, quiet } from "./ui";
 
 type LooksValue = {
@@ -67,6 +70,14 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
     return () => { alive = false; };
   }, [userId]);
   const allowed = Boolean(access?.can_view);
+  // O passo a passo abre sozinho na primeira visita (depois do tutorial de entrada da conta) e volta pelo botão "Como usar".
+  const [guide, setGuide] = useState(false);
+  const isAdmin = Boolean(access?.admin);
+  useEffect(() => { if (allowed && !looksGuideSeen() && (isAdmin || tutorialDone())) setGuide(true); }, [allowed, isAdmin]);
+  const closeGuide = () => {
+    setGuide(false);
+    try { window.localStorage.setItem(LOOKS_GUIDE_KEY, "1"); } catch { /* só não lembra */ }
+  };
 
   const [products, setProducts] = useState<LookProduct[] | null>(null);
   const [limit, setLimit] = useState(100);
@@ -127,6 +138,10 @@ export function LooksFrame({ children }: { children: React.ReactNode }) {
             <div className="space-y-5" data-testid="looks-studio">
               {!policyOk ? <PolicyNotice onAccept={acceptPolicy} /> : null}
               <TestNotice access={access} onChanged={setAccess} />
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setGuide(true)} className={quiet}><BookOpen className="size-4" /> Como usar o Looks</button>
+              </div>
+              <LooksGuide open={guide} onClose={closeGuide} onGo={(href) => router.push(href)} />
               {/* No celular o menu lateral não aparece: as páginas do Looks ficam aqui. */}
               <nav aria-label="Páginas do Looks com IA" className="flex flex-wrap gap-1 md:hidden">
                 {LOOK_PAGES.map((item) => (

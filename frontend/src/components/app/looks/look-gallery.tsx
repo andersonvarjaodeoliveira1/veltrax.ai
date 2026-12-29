@@ -13,7 +13,7 @@ type Status = "todos" | "nao-postados" | "postados" | "descartados";
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
 
 /** Galeria: os vídeos e as fotos que voltaram do Flow, por influencer, com a foto do produto ao lado e a marca de postado. */
-export function LookGallery({ items, error, onChanged, onOpenFlow }: { items: LookItem[] | null; error: string; onChanged: () => void; onOpenFlow: () => void }) {
+export function LookGallery({ items, error, onChanged, onOpenFlow, onOpenPosting }: { items: LookItem[] | null; error: string; onChanged: () => void; onOpenFlow: () => void; onOpenPosting?: () => void }) {
   const [kind, setKind] = useState<"video" | "image">("video");
   const [status, setStatus] = useState<Status>("todos");
   const [influencer, setInfluencer] = useState("");
@@ -37,8 +37,16 @@ export function LookGallery({ items, error, onChanged, onOpenFlow }: { items: Lo
     } catch (e) { toast.error((e as Error).message); }
   }
 
+  const ready = (items ?? []).filter((item) => item.kind === "video" && !item.posted && item.review !== "rejected").length;
+
   return (
     <section className="space-y-4" data-testid="looks-gallery">
+      {ready > 0 && onOpenPosting ? (
+        <div className={`${card} flex flex-wrap items-center gap-3 p-4`} data-testid="looks-ready">
+          <p className="min-w-0 flex-1 text-sm text-white/85">{ready === 1 ? "1 vídeo pronto para postar." : `${ready} vídeos prontos para postar.`} Monte o lote e leve para o celular.</p>
+          <button type="button" onClick={onOpenPosting} className={quiet}>Montar lote de postagem</button>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1" role="group" aria-label="Tipo">
           <button type="button" aria-pressed={kind === "video"} onClick={() => setKind("video")} className={chip(kind === "video")}>Vídeos</button>

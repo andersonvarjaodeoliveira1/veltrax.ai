@@ -85,7 +85,7 @@ it("sem fluxo nenhum explica o que fazer, e criar já abre o lote na escolha dos
   show();
   await flush();
   expect(screen.getByText("Nenhum fluxo ainda")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Criar fluxo" }));
+  fireEvent.click(screen.getByRole("button", { name: "Criar fluxo vazio" }));
   await flush();
   expect(screen.getByTestId("looks-post-editor")).toBeInTheDocument();
   expect(window.location.search).toBe("?fluxo=novo");
@@ -184,4 +184,26 @@ it("lote que não existe mais mostra o erro e o caminho de volta", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Voltar para os fluxos" }));
   await flush();
   expect(screen.getByTestId("looks-posts")).toBeInTheDocument();
+});
+
+it("com vídeos prontos na Galeria, um clique monta o lote com eles e já abre a fila", async () => {
+  api.createPostFlow.mockImplementation(async (fields: PostFlowFields) => { const flow = flowOf("novo", fields.video_ids ?? []); state.flows = [flow, ...state.flows]; return { flow }; });
+  show();
+  await flush();
+  expect(screen.getByText(/Você tem 3 vídeos prontos na Galeria\./)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Criar lote com 3 vídeos prontos" }));
+  await flush();
+  // não postados e não descartados, do mais antigo para o mais novo (a galeria vem do mais novo para o mais antigo)
+  expect(api.createPostFlow).toHaveBeenCalledWith({ video_ids: ["d", "b", "a"] });
+  expect(within(screen.getByTestId("looks-post-publish")).getByText("Vídeo 1 de 3")).toBeInTheDocument();
+});
+
+it("sem vídeo pronto, só existe Criar fluxo e o caminho para a Galeria", async () => {
+  const onOpenGallery = vi.fn();
+  render(<PostFlows items={[video("c", { posted: true }), video("e", { review: "rejected" })]} onGalleryChanged={onGalleryChanged} onOpenGallery={onOpenGallery} />);
+  await flush();
+  expect(screen.queryByRole("button", { name: /Criar lote com/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Criar fluxo" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Abrir a Galeria" }));
+  expect(onOpenGallery).toHaveBeenCalled();
 });
