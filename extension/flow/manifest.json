@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ClipGringa · Flow",
-  "version": "1.25.1",
+  "version": "1.25.2",
   "description": "Cria sozinho as imagens e vídeos do seu pacote do ClipGringa no Google Flow, e os textos pela sua conta Gemini, ChatGPT ou Claude.",
   "permissions": [
     "storage",
@@ -15,6 +15,7 @@
     "https://labs.google/fx/*/tools/flow/*",
     "https://api.clipgringa.gringatools.com/*",
     "https://*.googleusercontent.com/*",
+    "https://*.googlevideo.com/*",
     "https://storage.googleapis.com/*",
     "https://clipgringa.gringatools.com/*",
     "https://labs.google/fx/*/tools/flow",

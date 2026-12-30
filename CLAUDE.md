@@ -416,6 +416,15 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
     inicial, e o guia mandava clicar num botão que não estava na tela (conferido no Chrome do dono em 30/12). Agora o
     guia marca a aba "Projetos" quando o botão não está à vista (`findProjectsTab`), e o `ensureProject` abre a aba
     sozinho antes de procurar o botão.
+  - **Extensão 1.25.2** (teste no Chrome do dono, 30/12 à tarde; o projeto do Flow estava cheio de "Falhou"):
+    (1) "Falha ao gerar o áudio": o Flow joga o vídeo fora quando o som falha. A extensão liga sozinha "Devolver vídeos
+    silenciosos" nas Definições do projeto (engrenagem `settings_2`) antes de animar (`ensureSilentVideos`); com isso o
+    vídeo voltou ("Não foi gerado áudio", sem som). (2) O vídeo pronto não chegava à Galeria ("baixado, não enviado, o
+    card não mostra o endereço do vídeo"): no Flow novo o card só tem a miniatura, o `<video>` aparece com o mouse por
+    cima, e o endereço dele (`flow.google.com/asb/...`) redireciona para `*.googlevideo.com`, que a página não consegue
+    ler. Agora `uploadVideo` passa o mouse no card e manda o endereço para o fundo da extensão
+    (`clipgringa-upload-url` → `fetchFlowVideo`), que tem a permissão nova `https://*.googlevideo.com/*`. O plano B
+    (pelo download) também passou a mandar os cookies.
   - Aviso de pouco crédito na barra de envio (`looks-low-credits`) quando a conta do Flow mostra menos créditos do que
     o envio pede. Não bloqueia.
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google

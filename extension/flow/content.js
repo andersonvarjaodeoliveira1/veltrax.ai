@@ -277,6 +277,34 @@
     return used;
   }
 
+  // "Devolver vídeos silenciosos" (Definições do projeto, engrenagem do alto): sem isso o Flow devolve "Falha ao gerar o
+  // áudio" e joga o vídeo inteiro fora. Ligado, o vídeo volta sem som quando o áudio falha. Confere uma vez por página.
+  let silentChecked = false;
+  async function ensureSilentVideos() {
+    if (silentChecked) return;
+    try {
+      const findSwitch = () => $$("[role=switch]", overlay()).find((b) => visible(b) && /v[ií]deos silenciosos|silent videos/i.test(b.getAttribute("aria-label") || ""));
+      let sw = findSwitch();
+      if (!sw) {
+        const gear = $$("button", document).filter(outside).find((b) => visible(b) && hasIcon(b, "settings_2"));
+        if (!gear) return;
+        gear.click();
+        sw = await waitFor(findSwitch, 4000);
+      }
+      if (sw) {
+        if (sw.getAttribute("aria-checked") === "false") { sw.click(); await sleep(500); }
+        silentChecked = true;
+      }
+      for (let i = 0; i < 3 && $$("[role=switch]", overlay()).some(visible); i += 1) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+        const active = document.activeElement;
+        if (active) active.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+        await sleep(350);
+      }
+      if ($$("[role=switch]", overlay()).some(visible)) { const back = $(".cdk-overlay-backdrop"); if (back) back.click(); await sleep(300); }
+    } catch (_) { /* nunca derruba a geração por causa deste ajuste */ }
+  }
+
   let cfgStep = "";
   let cfgDone = ""; // último modo (imagem/vídeo) já ajustado: o Flow guarda os ajustes, então não precisa abrir tudo de novo a cada cena
   async function configure(kind) {
@@ -289,6 +317,7 @@
         cfgStep = "formato 9:16"; await pickRadio("crop_9_16");
         cfgStep = "quantidade x1"; await pickRadioByLabel("x1");
       } else {
+        cfgStep = "ligando vídeos silenciosos"; await closeSettings(); await ensureSilentVideos(); await openSettings();
         cfgStep = "escolhendo vídeo"; await pickRadio("videocam");
         await sleep(300);
         cfgStep = "modo Frames (primeiro quadro)"; await pickRadio("crop_free");
@@ -580,9 +609,27 @@
   async function uploadVideo(tile, job) {
     if (!uploadInfo) return false;
     try {
-      const v = tile.tile.querySelector("video");
+      // No Flow novo o card só tem a miniatura: o <video> aparece quando o mouse passa por cima.
+      let v = tile.tile.querySelector("video");
+      if (!v) {
+        const thumb = tile.tile.querySelector("img") || tile.img;
+        for (let i = 0; i < 3 && !v; i += 1) {
+          for (const node of [tile.tile, thumb]) {
+            if (!node) continue;
+            for (const type of ["mouseover", "mouseenter", "mousemove"]) node.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+          }
+          v = await waitFor(() => tile.tile.querySelector("video"), 2500, 250);
+        }
+      }
       const src = v && (v.currentSrc || v.src);
       if (!src) throw new Error("o card não mostra o endereço do vídeo");
+      // Primeiro pelo fundo da extensão (lê o googlevideo.com); a leitura pela página fica de reserva.
+      let viaBackground = null;
+      for (let attempt = 1; attempt <= 2 && !(viaBackground && viaBackground.ok); attempt += 1) {
+        try { viaBackground = await chrome.runtime.sendMessage({ type: "clipgringa-upload-url", url: src, upload: uploadInfo, file: job.file }); } catch (e) { viaBackground = { ok: false, error: String((e && e.message) || e) }; }
+        if (!(viaBackground && viaBackground.ok)) await sleep(1500);
+      }
+      if (viaBackground && viaBackground.ok) { state.cloud[job.key] = "ok"; return true; }
       const res = await fetch(src, { credentials: "include" });
       if (!res.ok) throw new Error(`o Flow respondeu ${res.status}`);
       const buffer = await res.arrayBuffer();
