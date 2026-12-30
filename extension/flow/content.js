@@ -21,9 +21,20 @@
       if (typeof running !== "undefined" && running && typeof stopFlag !== "undefined" && stopFlag) throw new Error("STOP");
       const left = end - Date.now();
       if (left <= 0) return;
-      await new Promise((r) => setTimeout(r, Math.min(left, 200)));
+      await pause(Math.min(left, 200));
     }
   };
+  // Com a aba do Flow em segundo plano o Chrome segura os temporizadores da página (até 1 por minuto) e a geração
+  // "travava nos ajustes". O fundo da extensão não sofre esse freio: escondida, a espera é contada por ele.
+  function pause(ms) {
+    return new Promise((resolve) => {
+      let over = false;
+      const end = () => { if (!over) { over = true; resolve(); } };
+      setTimeout(end, ms);
+      if (document.visibilityState !== "hidden") return;
+      try { chrome.runtime.sendMessage({ type: "clipgringa-sleep", ms }, () => { void chrome.runtime.lastError; end(); }); } catch (_e) { /* fica no temporizador da página */ }
+    });
+  }
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const visible = (el) => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
@@ -564,7 +575,12 @@
     if (!target) target = all[0];
     target.click();
     await sleep(500);
-    const add = await waitFor(() => $$("button", overlay()).find((b) => visible(b) && /detail-add|include/i.test(b.className)), 5000);
+    // O botão chama "Adicionar ao comando" (antes "Incluir no comando"). Em algumas telas o clique na imagem já a coloca
+    // no comando e fecha a lista: lista fechada sem o botão também vale como escolhida.
+    const addButton = () => $$("button", overlay()).find((b) => visible(b) && (/detail-add|include|add-to-prompt/i.test(String(b.className)) || /^(adicionar ao comando|incluir no comando|add to prompt|include in prompt)$/i.test(text(b))));
+    let add = await waitFor(() => addButton() || (!pickerItems() ? "closed" : null), 5000);
+    if (!add && pickerItems()) { await realClick(target); add = await waitFor(() => addButton() || (!pickerItems() ? "closed" : null), 5000); }
+    if (add === "closed") { await sleep(500); return; }
     if (!add) throw new Error("Não achei o botão “Incluir no comando”.");
     add.click();
     await waitFor(() => !pickerItems(), 5000);
