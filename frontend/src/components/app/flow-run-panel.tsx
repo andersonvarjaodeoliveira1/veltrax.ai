@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, ImageDown } from "lucide-react";
+import { Download, ExternalLink, ImageDown, Loader2, MousePointerClick } from "lucide-react";
+import { flowHomeUrl } from "@/lib/flow-url";
 import { TAKE_KINDS, type TakeKind } from "@/lib/take-kinds";
 import { FinalVideoMaker } from "@/components/app/final-video-maker";
 import { estimatedPct, keepProjectAlive } from "@/lib/clone-keys";
@@ -92,12 +93,29 @@ if (!stop) { setFlowFiles(mine); setFilesChecked(Date.now()); }
     const left = flowProg.total - flowProg.done;
     const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
     const total = flowProg.startedAt ? Math.max(0, Math.round(((flowProg.running ? Date.now() : flowProg.at) - flowProg.startedAt) / 1000)) : 0;
+    // O pacote chegou à extensão, mas ninguém clicou em Começar no Flow ainda: não é pausa, falta um clique da pessoa.
+    const finished = flowProg.done === flowProg.total;
+    const waiting = !flowProg.running && !finished && !limit && flowProg.done === 0 && !flowProg.errors && !flowProg.startedAt;
+    const paused = !flowProg.running && !finished && !waiting;
+    const nowJob = flowProg.running && flowProg.current ? flowProg.jobs.find((j) => j.vi === flowProg.current?.vi && j.si === flowProg.current?.si) : undefined;
+    const PHASE_TEXT: Record<string, string> = { imagem: "criando a foto de partida", "vídeo": "animando a foto em vídeo", enviando: "enviando o vídeo ao ClipGringa", baixando: "guardando o vídeo" };
+    const phaseText = PHASE_TEXT[flowProg.phase] || "gerando";
     return (
-      <section role="status" className="space-y-4 rounded-[22px] border border-[#7B3FE4]/60 bg-[#7B3FE4]/10 p-5" data-testid="flow-progress">
+      <section role="status" className="space-y-4 rounded-[22px] border border-[#7B3FE4]/60 bg-[#7B3FE4]/10 p-5" data-testid="flow-progress" data-mode={finished ? "done" : waiting ? "waiting" : flowProg.running ? "running" : "paused"}>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-lg font-semibold">{flowProg.done === flowProg.total ? "Tudo pronto no Flow!" : flowProg.running ? "Criando os vídeos no Flow" : "Geração pausada"}</p>
-            {flowProg.now && <p className="mt-0.5 text-xs text-muted-foreground">{flowProg.now}</p>}
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-2 text-lg font-semibold">
+              {flowProg.running && !finished ? <Loader2 aria-hidden className="size-4 animate-spin text-[#A98BFF] motion-reduce:animate-none" /> : null}
+              {waiting ? <span aria-hidden className="relative grid size-3 place-items-center"><span className="absolute size-3 animate-ping rounded-full bg-[#F5B454]/70 motion-reduce:animate-none" /><span className="size-2 rounded-full bg-[#F5B454]" /></span> : null}
+              {finished ? "Tudo pronto no Flow!" : waiting ? "Falta um clique seu no Flow" : flowProg.running ? "Criando os vídeos no Flow" : "Geração pausada"}
+            </p>
+            {waiting ? (
+              <p className="mt-0.5 text-xs text-muted-foreground">O pacote já está na extensão. Os vídeos começam quando você clicar em Começar, na aba do Flow.</p>
+            ) : nowJob ? (
+              <p className="mt-0.5 text-sm text-foreground/90" data-testid="flow-now">Gerando agora: <strong>{nowJob.sname ?? `Cena ${nowJob.si + 1}`}</strong>, {phaseText}. Cena {flowProg.done + 1} de {flowProg.total}.</p>
+            ) : paused ? (
+              <p className="mt-0.5 text-xs text-muted-foreground">Para continuar, volte à aba do Flow e clique em Começar no painel do ClipGringa. As cenas prontas não são refeitas.</p>
+            ) : flowProg.now ? <p className="mt-0.5 text-xs text-muted-foreground">{flowProg.now}</p> : null}
           </div>
           <div className="flex gap-2 text-center text-xs">
             <div className="rounded-[14px] border border-white/10 bg-black/20 px-3 py-2"><p className="text-lg font-semibold tabular-nums text-[#5BD69A]">{flowProg.done}</p><p className="text-muted-foreground">prontas</p></div>
@@ -105,6 +123,18 @@ if (!stop) { setFlowFiles(mine); setFilesChecked(Date.now()); }
             <div className="rounded-[14px] border border-white/10 bg-black/20 px-3 py-2"><p className="text-lg font-semibold tabular-nums text-[#A98BFF]">{fmtTime(total)}</p><p className="text-muted-foreground">tempo</p></div>
           </div>
         </div>
+        {waiting && (
+          <div data-testid="flow-waiting" className="space-y-3 rounded-[18px] border border-[#F5B454]/40 bg-[#F5B454]/10 p-4">
+            <p className="flex items-center gap-2 text-sm font-semibold text-[#F5B454]"><MousePointerClick aria-hidden className="size-4" /> O que fazer agora</p>
+            <ol className="list-decimal space-y-1 pl-5 text-sm text-foreground/90">
+              <li>Abra a aba do Flow.</li>
+              <li>Clique em “Novo projeto”. Se não achar o botão, abra “Projetos” no Flow.</li>
+              <li>No painel do ClipGringa, à direita, clique em “Começar”.</li>
+            </ol>
+            <a href={flowHomeUrl()} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center gap-2 rounded-full bg-gradient-to-br from-[#8B5CF6] to-[#7B3FE4] px-4 py-2 text-sm font-medium text-white"><ExternalLink aria-hidden className="size-4" /> Abrir o Flow</a>
+            <p className="text-xs text-muted-foreground">Deixe esta aba aberta: o andamento aparece aqui sozinho.</p>
+          </div>
+        )}
         {limit && (() => {
           const secs = Math.max(0, Math.round((limit.resumeAt - tick) / 1000));
           const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
@@ -125,7 +155,7 @@ if (!stop) { setFlowFiles(mine); setFilesChecked(Date.now()); }
             </div>
           );
         })()}
-        <div className="h-2.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#A98BFF] transition-all duration-700" style={{ width: `${pct}%` }} /></div>
+        <div className="h-2.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full bg-gradient-to-r from-[#8B5CF6] to-[#A98BFF] transition-all duration-700 ${flowProg.running && !finished ? "animate-pulse motion-reduce:animate-none" : ""}`} style={{ width: `${flowProg.running && !finished ? Math.max(pct, 4) : pct}%` }} /></div>
         {(() => {
           // O Flow terminou, mas a cena não chegou ao ClipGringa: sem isso a pessoa fica esperando um botão que não aparece.
           const missing = flowProg.jobs.filter((j) => j.done && !flowFiles[j.file]);
@@ -178,7 +208,7 @@ if (!stop) { setFlowFiles(mine); setFilesChecked(Date.now()); }
                     const videoId = flowFiles[job.file];
                     const value = job.done ? 100 : typeof job.pct === "number" ? job.pct : running ? estimatedPct(Date.now() - (flowProg.jobStartedAt || flowProg.at)) : 0;
                     return (
-                      <li key={job.key} className="flex flex-wrap items-center gap-3 rounded-[14px] border border-white/10 bg-black/20 p-2.5">
+                      <li key={job.key} data-running={running ? "true" : undefined} className={`flex flex-wrap items-center gap-3 rounded-[14px] border p-2.5 transition-colors ${running ? "border-[#A98BFF]/70 bg-[#7B3FE4]/15 shadow-[0_0_24px_-8px_#7B3FE4]" : "border-white/10 bg-black/20"}`}>
                         {videoId ? (
                           <button type="button" onClick={() => setWatching(watching === job.key ? null : job.key)} aria-label={`Assistir a cena ${job.si + 1} do vídeo ${vi + 1}`} title="Assistir" className="relative h-14 w-10 shrink-0 overflow-hidden rounded-[8px] bg-black">
                             <video preload="metadata" muted playsInline src={`/api/multiplier/flow-videos/${videoId}/file#t=0.5`} className="size-full object-cover" />
@@ -188,16 +218,16 @@ if (!stop) { setFlowFiles(mine); setFilesChecked(Date.now()); }
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={image.data} alt={`Foto da cena ${job.si + 1}`} className="h-14 w-10 shrink-0 rounded-[8px] object-cover" />
                         ) : (
-                          <span aria-hidden className="grid h-14 w-10 shrink-0 place-items-center rounded-[8px] bg-white/5 text-xs text-muted-foreground">{job.si + 1}</span>
+                          <span aria-hidden className={`grid h-14 w-10 shrink-0 place-items-center rounded-[8px] text-xs text-muted-foreground ${running ? "animate-pulse bg-[#7B3FE4]/30 motion-reduce:animate-none" : "bg-white/5"}`}>{running ? <Loader2 className="size-4 animate-spin text-[#A98BFF] motion-reduce:animate-none" /> : job.si + 1}</span>
                         )}
                         <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="truncate font-medium">{job.sname ?? `Cena ${String(job.si + 1).padStart(2, "0")}`}</span>
                             <span className={job.error ? "text-[#F0466B]" : job.done ? "text-[#5BD69A]" : "text-muted-foreground"}>
-                              {job.error ? "erro" : job.done ? `pronta${secs ? ` · ${fmtTime(secs)}` : ""}` : running || typeof job.pct === "number" ? `${value}%` : "na fila"}
+                              {job.error ? "erro" : job.done ? `pronta${secs ? ` · ${fmtTime(secs)}` : ""}` : running ? `${phaseText} · ${value}%` : typeof job.pct === "number" ? `${value}%` : waiting ? "esperando o Começar" : "na fila"}
                             </span>
                           </div>
-                          <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full transition-all duration-700 ${job.done ? "bg-[#5BD69A]" : "bg-gradient-to-r from-[#8B5CF6] to-[#A98BFF]"}`} style={{ width: `${value}%` }} /></div>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full transition-all duration-700 ${job.done ? "bg-[#5BD69A]" : `bg-gradient-to-r from-[#8B5CF6] to-[#A98BFF] ${running ? "animate-pulse motion-reduce:animate-none" : ""}`}`} style={{ width: `${value}%` }} /></div>
                         </div>
                         <div className="flex shrink-0 gap-1">
                           {job.done && !flowProg.running && (

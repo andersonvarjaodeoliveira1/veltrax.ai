@@ -33,7 +33,7 @@ it("marks the extension and Flow steps done when the extension answers", async (
 
 it("says the extension was not found when nobody answers", async () => {
   render(<ConnectFlowPage />);
-  expect(await screen.findByText("Ainda não encontrei no Chrome.", {}, { timeout: 8000 })).toBeInTheDocument();
+  expect(await screen.findByText(/Ainda não encontrei no Chrome\./, {}, { timeout: 8000 })).toBeInTheDocument();
 }, 12000);
 
 it("shows Lower Priority only to Ultra accounts, and only preselects it when the member picks it", async () => {

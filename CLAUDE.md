@@ -399,6 +399,21 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
   Looks" foi para o cabeçalho da página (`PageHeader.action`), sem ocupar uma linha. No celular, com um lote de
   postagem aberto, o cabeçalho, o aviso de construção e os links das páginas ficam escondidos (`setFocus` no
   `useLooks`, classe `max-sm:hidden`), para o vídeo da vez e os botões caberem na primeira tela.
+- **Ajustes do teste real do dono em 30/12** ("depois que eu anexei a extensão ele não me deu atualização", "aqui tem
+  2 Camila", "tá demorando", "deixar algo mais animado, mostrando o que tá sendo gerado"):
+  - `useFlowConnection` procura a extensão a cada 3 s enquanto ela não aparece (`SEARCH_EVERY_MS`; antes era uma pergunta
+    a cada 30 s) e pergunta de novo ao voltar para a aba; devolve `recheck`. Em Conectar ao Flow (`connect-all.tsx`) o
+    passo diz "Continuo procurando sozinho", tem o botão "Já instalei, conferir agora" e os passos em conferência dizem
+    "aguarde". A recarga automática ficou só como reserva (5 s depois de voltar à aba, com o download lembrado na sessão).
+  - Modelo pronto que o Avatar influencer guardou em "Meus modelos" sem foto própria aparece uma vez só, nas Prontas
+    (`isPresetCopy` e `resolvePersonaId` em `lib/look-prompts.ts`; a escolha lembrada `mine-p-…` continua valendo).
+  - Depois do envio, quem abre o projeto e clica em Começar no Flow é a pessoa. A fila diz "Esperando o seu clique no
+    Flow" com o que clicar (`FLOW_NEXT`), em vez de "Gerando no Flow" parado em 0. O `FlowRunPanel` (usado no site todo)
+    tem quatro modos (`data-mode`): `waiting` ("Falta um clique seu no Flow", passos e "Abrir o Flow"), `running`
+    ("Gerando agora: <cena>, <etapa>. Cena N de T.", cena da vez destacada e pulsando), `paused` (diz como continuar)
+    e `done`. O texto da extensão ("aqui no Flow") não aparece mais no site nesses modos.
+  - Aviso de pouco crédito na barra de envio (`looks-low-credits`) quando a conta do Flow mostra menos créditos do que
+    o envio pede. Não bloqueia.
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
   Flow para multiplicar crédito, fazenda de celulares e robô que controla o celular para postar sozinho no TikTok.
   São formas de burlar a plataforma.

@@ -103,3 +103,40 @@ describe("FlowRunPanel · cena que não chegou", () => {
     expect(screen.queryByTestId("flow-missing")).not.toBeInTheDocument();
   });
 });
+
+describe("FlowRunPanel · esperando o clique e mostrando o que está sendo gerado", () => {
+  it("pacote salvo sem ninguém clicar em Começar: diz o que fazer, não diz pausada", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ videos: [] }))));
+    render(<FlowRunPanel onRetake={() => {}} />);
+    send({ ...progress(null), running: false, startedAt: 0, jobStartedAt: 0, current: null, phase: "", now: "Pacote salvo. Passo 1: clique em “Novo projeto” aqui no Flow." });
+    const panel = await screen.findByTestId("flow-progress");
+    expect(panel).toHaveAttribute("data-mode", "waiting");
+    expect(panel).toHaveTextContent("Falta um clique seu no Flow");
+    expect(panel).not.toHaveTextContent("Geração pausada");
+    expect(panel).not.toHaveTextContent("aqui no Flow");
+    expect(screen.getByTestId("flow-waiting")).toHaveTextContent("clique em “Começar”");
+    expect(screen.getByRole("link", { name: /Abrir o Flow/ })).toHaveAttribute("target", "_blank");
+    expect(panel).toHaveTextContent("esperando o Começar");
+  });
+  it("gerando: diz qual cena e qual etapa, e destaca a cena da vez", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ videos: [] }))));
+    render(<FlowRunPanel onRetake={() => {}} />);
+    const data = progress(null);
+    data.jobs[0].sname = "Selfie no espelho com zoom";
+    send({ ...data, phase: "imagem" });
+    expect(await screen.findByTestId("flow-now")).toHaveTextContent("Gerando agora: Selfie no espelho com zoom, criando a foto de partida. Cena 1 de 2.");
+    expect(screen.getByTestId("flow-progress")).toHaveAttribute("data-mode", "running");
+    expect(document.querySelectorAll("[data-running=true]")).toHaveLength(1);
+  });
+  it("parou no meio: explica como continuar", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ videos: [] }))));
+    render(<FlowRunPanel onRetake={() => {}} />);
+    const data = progress(null);
+    data.jobs[0].done = true;
+    send({ ...data, running: false, done: 1, current: null });
+    const panel = await screen.findByTestId("flow-progress");
+    expect(panel).toHaveAttribute("data-mode", "paused");
+    expect(panel).toHaveTextContent("Geração pausada");
+    expect(panel).toHaveTextContent("volte à aba do Flow e clique em Começar");
+  });
+});
