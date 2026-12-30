@@ -282,7 +282,7 @@ it("avisa o que clicar no Flow depois do envio e alerta quando a conta do Flow t
   expect(screen.getByTestId("looks-low-credits")).toHaveTextContent(/mostra 0 créditos e este envio pede cerca de \d+/);
   fireEvent.click(screen.getByRole("button", { name: /Enviar ao Flow/ }));
   await flush(); await flush();
-  expect(await screen.findByText(/Agora, na aba do Flow: clique em “Novo projeto”.*depois em “Começar”/)).toBeTruthy();
+  expect(await screen.findByText(/Agora, na aba do Flow: abra “Projetos”, clique em “Novo projeto” e depois em “Começar”/)).toBeTruthy();
   // a extensão guardou o pacote mas ninguém clicou em Começar: a fila não diz "gerando"
   await progress({ at: Date.now(), running: false, total: 2, done: 0, errors: 0, phase: "", now: "", current: null, startedAt: 0, jobStartedAt: 0, dur: {}, jobs: [{ key: "0-0", vi: 0, si: 0, file: "Look_abcdefgh_01.mp4", done: false, error: "" }] });
   expect(screen.getByText("Esperando o seu clique no Flow")).toBeTruthy();

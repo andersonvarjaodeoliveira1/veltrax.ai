@@ -128,7 +128,7 @@ if (!stop) { setFlowFiles(mine); setFilesChecked(Date.now()); }
             <p className="flex items-center gap-2 text-sm font-semibold text-[#F5B454]"><MousePointerClick aria-hidden className="size-4" /> O que fazer agora</p>
             <ol className="list-decimal space-y-1 pl-5 text-sm text-foreground/90">
               <li>Abra a aba do Flow.</li>
-              <li>Clique em “Novo projeto”. Se não achar o botão, abra “Projetos” no Flow.</li>
+              <li>Clique em “Projetos” e depois em “Novo projeto”.</li>
               <li>No painel do ClipGringa, à direita, clique em “Começar”.</li>
             </ol>
             <a href={flowHomeUrl()} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center gap-2 rounded-full bg-gradient-to-br from-[#8B5CF6] to-[#7B3FE4] px-4 py-2 text-sm font-medium text-white"><ExternalLink aria-hidden className="size-4" /> Abrir o Flow</a>

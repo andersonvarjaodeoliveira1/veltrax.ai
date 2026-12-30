@@ -21,7 +21,7 @@ const SHOWN = 11; // com o botão de adicionar, duas fileiras no computador
 const CHOICE_KEY = "cg-looks-influencer";
 type QueueState = "fila" | "enviando" | "gerando" | "pronto" | "erro";
 /** O pacote chega na extensão, mas quem abre o projeto e começa é a pessoa, na aba do Flow: sem esse aviso parecia travado. */
-export const FLOW_NEXT = "Pacote enviado. Agora, na aba do Flow: clique em “Novo projeto” (se não achar o botão, abra “Projetos”) e depois em “Começar”, no painel do ClipGringa. Os vídeos só começam depois disso.";
+export const FLOW_NEXT = "Pacote enviado. Agora, na aba do Flow: abra “Projetos”, clique em “Novo projeto” e depois em “Começar”, no painel do ClipGringa. Os vídeos só começam depois disso.";
 type QueueItem = { product: LookProduct; state: QueueState; note: string; runId: string };
 const STATE_TEXT: Record<QueueState, string> = { fila: "Na fila", enviando: "Enviando ao Flow", gerando: "Gerando no Flow", pronto: "Pronto", erro: "Parou" };
 const NO_EXTENSION = "Não encontrei a extensão do Flow neste navegador. Ligue a extensão em Conectar ao Flow e envie de novo.";
