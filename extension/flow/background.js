@@ -69,6 +69,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
     return true;
   }
+  if (message && message.type === "clipgringa-upload-url") {
+    // O vídeo do Flow novo mora em googlevideo.com (o endereço do card redireciona para lá). A página não consegue ler
+    // esse endereço (outro domínio, sem liberação); aqui no fundo a extensão tem permissão e lê direto.
+    const file = String(message.file || "");
+    fetchFlowVideo(String(message.url || ""))
+      .then((blob) => postVideo(message.upload, blob, file))
+      .then((r) => sendResponse(r))
+      .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
   if (message && message.type === "clipgringa-upload") {
     postVideo(message.upload, base64ToBlob(String(message.b64 || ""), /\.(jpe?g|png|webp)$/i.test(String(message.file || "")) ? "image/jpeg" : "video/mp4"), String(message.file || ""))
       .then((r) => sendResponse(r))
@@ -151,6 +161,15 @@ async function postVideo(upload, blob, file) {
   return res.ok ? { ok: true } : { ok: false, error: `ClipGringa respondeu ${res.status}` };
 }
 
+async function fetchFlowVideo(url) {
+  if (!/^https:\/\/(flow\.google\.com|labs\.google|[a-z0-9.-]+\.googlevideo\.com|[a-z0-9.-]+\.googleusercontent\.com|storage\.googleapis\.com)\//i.test(url)) throw new Error("endereço de vídeo desconhecido");
+  const res = await fetch(url, { credentials: "include" });
+  if (!res.ok) throw new Error(`o Flow respondeu ${res.status}`);
+  const blob = await res.blob();
+  if (blob.size > 120 * 1024 * 1024) throw new Error("vídeo grande demais");
+  return blob.type && /video/i.test(blob.type) ? blob : new Blob([blob], { type: "video/mp4" });
+}
+
 const RESULTS_KEY = "clipgringa-flow-uploads-v1";
 async function noteResult(file, result) {
   try {
@@ -163,7 +182,7 @@ async function noteResult(file, result) {
 // Plano B: se a página não conseguiu ler o vídeo, lê o arquivo pelo endereço do download do Flow.
 async function uploadFromDownload(item, upload, file) {
   try {
-    const res = await fetch(item.finalUrl || item.url);
+    const res = await fetch(item.finalUrl || item.url, { credentials: "include" });
     if (!res.ok) throw new Error(`Flow respondeu ${res.status}`);
     await noteResult(file, await postVideo(upload, await res.blob(), file));
   } catch (e) {

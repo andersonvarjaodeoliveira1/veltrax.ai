@@ -8,7 +8,7 @@ import { isNewerVersion } from "@/components/app/extension-update-notice";
 import { cn } from "@/lib/utils";
 
 import { flowHomeUrl } from "@/lib/flow-url";
-const EXT_VERSION = "1.25.1";
+const EXT_VERSION = "1.25.2";
 const GEMINI_OK_KEY = "gv-gemini-ok-v1";
 const GEMINI_OK_DAYS = 30;
 const rememberedGemini = () => { try { const at = Number(window.localStorage.getItem(GEMINI_OK_KEY) || 0); return at > 0 && Date.now() - at < GEMINI_OK_DAYS * 86400_000; } catch { return false; } };
