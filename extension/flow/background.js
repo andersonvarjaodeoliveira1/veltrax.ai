@@ -69,6 +69,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
     return true;
   }
+  if (message && message.type === "clipgringa-sleep") {
+    // Espera contada aqui no fundo, para a aba do Flow escondida não ficar presa no freio de temporizadores do Chrome.
+    setTimeout(() => sendResponse({ ok: true }), Math.max(0, Math.min(Number(message.ms) || 0, 2000)));
+    return true;
+  }
   if (message && message.type === "clipgringa-upload-url") {
     // O vídeo do Flow novo mora em googlevideo.com (o endereço do card redireciona para lá). A página não consegue ler
     // esse endereço (outro domínio, sem liberação); aqui no fundo a extensão tem permissão e lê direto.

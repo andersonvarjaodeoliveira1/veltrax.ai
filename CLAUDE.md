@@ -425,6 +425,14 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
     ler. Agora `uploadVideo` passa o mouse no card e manda o endereço para o fundo da extensão
     (`clipgringa-upload-url` → `fetchFlowVideo`), que tem a permissão nova `https://*.googlevideo.com/*`. O plano B
     (pelo download) também passou a mandar os cookies.
+  - **Extensão 1.25.3** (30/12, 15h): com a aba do Flow em segundo plano o Chrome freia os temporizadores da página
+    (até 1 por minuto) e a geração "travava nos ajustes" ou ficava minutos em "tentando de novo em 3s". As esperas da
+    extensão (`sleep` → `pause`) passam a ser contadas pelo fundo (`clipgringa-sleep`) quando a aba está escondida.
+    O botão do quadro inicial hoje chama "Adicionar ao comando": `chooseStartFrame` aceita o nome novo, tenta o clique
+    de verdade e aceita a lista que fecha sozinha. Com a 1.25.2 e a aba do Flow à frente (mensagem `flow-resume`, que
+    traz a aba), o primeiro vídeo chegou à Galeria no Chrome do dono (`Look_0e99e385_01_espelho-zoom.mp4`).
+    Atenção ao depurar: ler a aba do Flow com outra ferramenta de depuração (Claude in Chrome) enquanto a extensão
+    trabalha derruba o clique de verdade dela; acompanhe pela aba do ClipGringa.
   - Aviso de pouco crédito na barra de envio (`looks-low-credits`) quando a conta do Flow mostra menos créditos do que
     o envio pede. Não bloqueia.
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
