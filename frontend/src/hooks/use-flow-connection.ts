@@ -11,6 +11,9 @@ export type FlowState = "unknown" | "no-extension" | "logged-out" | "connected";
 
 const SEEN_KEY = "gv-flow-seen-connected";
 const SENT_EVERY_MS = 5 * 60 * 1000;
+/** Sem a extensão, o site procura de novo a cada 3 s: quem acabou de instalar vê o passo virar em instantes, sem esperar os 30 s. */
+export const SEARCH_EVERY_MS = 3000;
+const CHECK_EVERY_MS = 30_000;
 
 type AccountsReply = { accounts?: { id: string; label: string; authuser?: number | null }[]; active_id?: string | null; needs_switch?: boolean };
 type StatusReply = { active_id?: string | null; switched?: boolean };
@@ -50,6 +53,7 @@ export function useFlowConnection(enabled: boolean, report = true) {
   const [account, setAccount] = useState<FlowAccount>({ plan: null, credits: null, seenAt: null });
   const last = useRef<{ state: FlowState; sentAt: number; credits: number | null }>({ state: "unknown", sentAt: 0, credits: null });
   const announced = useRef<string>("");
+  const askRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     if (!enabled) return;
@@ -58,7 +62,7 @@ export function useFlowConnection(enabled: boolean, report = true) {
     const apply = (next: FlowState, info: FlowAccount) => {
       setState(next);
       setAccount(info);
-      if (!report) return;
+      if (!report) { last.current.state = next; return; }
       const previous = last.current.state;
       const connected = next === "connected";
       if (connected && previous !== "connected") {
@@ -115,11 +119,32 @@ export function useFlowConnection(enabled: boolean, report = true) {
       window.setTimeout(() => { if (!answered) apply("no-extension", { plan: null, credits: null, seenAt: null }); }, wait);
     };
 
+    // Procura rápido enquanto a extensão não aparece; com ela encontrada, confere no ritmo normal.
+    let lastAsk = 0;
+    const tick = () => {
+      if (document.visibilityState === "hidden") return;
+      const every = last.current.state === "no-extension" ? SEARCH_EVERY_MS : CHECK_EVERY_MS;
+      if (Date.now() - lastAsk < every - 50) return;
+      lastAsk = Date.now();
+      ask();
+    };
+    const now = () => { lastAsk = Date.now(); ask(); };
+    askRef.current = now;
+    const onBack = () => { if (document.visibilityState === "visible" && last.current.state !== "connected" && Date.now() - lastAsk > 1000) now(); };
+
     window.addEventListener("message", onMessage);
-    ask();
-    const timer = window.setInterval(ask, 30_000);
-    return () => { window.removeEventListener("message", onMessage); window.clearInterval(timer); };
+    document.addEventListener("visibilitychange", onBack);
+    window.addEventListener("focus", onBack);
+    now();
+    const timer = window.setInterval(tick, 1000);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      document.removeEventListener("visibilitychange", onBack);
+      window.removeEventListener("focus", onBack);
+      window.clearInterval(timer);
+      askRef.current = () => undefined;
+    };
   }, [enabled, report]);
 
-  return { state, account };
+  return { state, account, recheck: () => askRef.current() };
 }

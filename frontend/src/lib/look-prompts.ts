@@ -64,9 +64,20 @@ function myModelPhoto(model: MyModel): string | undefined {
   return PRESET_MODELS.find((preset) => preset.id === model.id || (name && preset.name.trim().toLowerCase() === name))?.photo;
 }
 
+/** Modelo pronto que o Avatar influencer guardou em "Meus modelos" ao ser escolhido, sem foto própria: é a mesma pessoa das Prontas. */
+const isPresetCopy = (model: MyModel) => !model.faces?.[0] && PRESET_MODELS.some((preset) => preset.id === model.id);
+
+/** Escolha lembrada de antes de as cópias saírem de "Meus modelos" (`mine-p-camila`) passa a apontar para a pronta (`p-camila`). */
+export function resolvePersonaId(id: string, list: LookPersona[]): string | null {
+  if (list.some((item) => item.id === id)) return id;
+  const bare = id.startsWith("mine-") ? id.slice(5) : "";
+  return bare && list.some((item) => item.id === bare) ? bare : null;
+}
+
 export function lookPersonas(mine: MyModel[]): LookPersona[] {
   return [
-    ...mine.filter((model) => model.persona?.look).map((model) => ({ id: `mine-${model.id}`, name: model.name || model.persona.name || "Meu modelo", look: model.persona.look, setting: model.persona.setting || "", group: "Meus modelos" as const, photo: myModelPhoto(model) })),
+    // A cópia de um modelo pronto não entra em "Meus modelos": aparecia duas vezes (pedido do dono em 30/12, "aqui tem 2 Camila").
+    ...mine.filter((model) => model.persona?.look && !isPresetCopy(model)).map((model) => ({ id: `mine-${model.id}`, name: model.name || model.persona.name || "Meu modelo", look: model.persona.look, setting: model.persona.setting || "", group: "Meus modelos" as const, photo: myModelPhoto(model) })),
     ...PRESET_MODELS.map((preset) => ({ id: preset.id, name: preset.name, look: preset.model.persona.look, setting: preset.model.persona.setting || "", group: "Prontas" as const, photo: preset.photo })),
   ];
 }

@@ -94,10 +94,22 @@ describe("nome do produto a partir do arquivo", () => {
     expect(list.find((item) => item.id === "p-camila")?.photo).toBe("/influencers/presets/p-camila.jpg");
   });
 
-  it("modelo pronto guardado em Meus modelos sem foto usa a foto do modelo pronto", async () => {
+  it("modelo pronto guardado em Meus modelos sem foto aparece uma vez só, nas Prontas", async () => {
     const { PRESET_MODELS } = await import("./influencer-presets");
+    const { resolvePersonaId } = await import("./look-prompts");
     const preset = PRESET_MODELS[0];
     const list = lookPersonas([{ id: preset.id, ...preset.model, faces: [] }]);
-    expect(list[0]).toMatchObject({ id: `mine-${preset.id}`, group: "Meus modelos", photo: preset.photo });
+    expect(list.filter((item) => item.name === preset.name)).toHaveLength(1);
+    expect(list.filter((item) => item.group === "Meus modelos")).toHaveLength(0);
+    expect(list[0]).toMatchObject({ id: preset.id, group: "Prontas", photo: preset.photo });
+    // a escolha lembrada de antes continua valendo
+    expect(resolvePersonaId(`mine-${preset.id}`, list)).toBe(preset.id);
+    expect(resolvePersonaId("mine-nao-existe", list)).toBeNull();
+  });
+  it("modelo pronto com a foto da própria pessoa continua em Meus modelos", async () => {
+    const { PRESET_MODELS } = await import("./influencer-presets");
+    const preset = PRESET_MODELS[0];
+    const list = lookPersonas([{ id: preset.id, ...preset.model, faces: ["data:image/jpeg;base64,AAAA"] }]);
+    expect(list[0]).toMatchObject({ id: `mine-${preset.id}`, group: "Meus modelos", photo: "data:image/jpeg;base64,AAAA" });
   });
 });

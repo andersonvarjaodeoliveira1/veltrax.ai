@@ -10,7 +10,7 @@ import { useFlowConnection } from "@/hooks/use-flow-connection";
 import { FLOW_CHOICES, LOWER_PRIORITY, defaultFlowCategory, effectiveFlowId, saveFlowCategory, visibleFlowChoices } from "@/lib/flow-models";
 import { pushFlowPackage } from "@/lib/flow-push";
 import { fileToDataUrl, loadModels } from "@/lib/influencer-models";
-import { LOOK_POSES, buildLookPackage, lookFilePrefix, lookPersonas, productNameFromFile, type LookPersona } from "@/lib/look-prompts";
+import { LOOK_POSES, buildLookPackage, lookFilePrefix, lookPersonas, productNameFromFile, resolvePersonaId, type LookPersona } from "@/lib/look-prompts";
 import { describeLook, describePerson, looksApi, productImageData, productImageUrl, type LookProduct } from "@/lib/looks-api";
 import { takeKind, takeTag, withTake, type TakeKind } from "@/lib/take-kinds";
 import { card, chip, field, label, primary, quiet } from "./ui";
@@ -20,6 +20,8 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const SHOWN = 11; // com o botão de adicionar, duas fileiras no computador
 const CHOICE_KEY = "cg-looks-influencer";
 type QueueState = "fila" | "enviando" | "gerando" | "pronto" | "erro";
+/** O pacote chega na extensão, mas quem abre o projeto e começa é a pessoa, na aba do Flow: sem esse aviso parecia travado. */
+export const FLOW_NEXT = "Pacote enviado. Agora, na aba do Flow: clique em “Novo projeto” (se não achar o botão, abra “Projetos”) e depois em “Começar”, no painel do ClipGringa. Os vídeos só começam depois disso.";
 type QueueItem = { product: LookProduct; state: QueueState; note: string; runId: string };
 const STATE_TEXT: Record<QueueState, string> = { fila: "Na fila", enviando: "Enviando ao Flow", gerando: "Gerando no Flow", pronto: "Pronto", erro: "Parou" };
 const NO_EXTENSION = "Não encontrei a extensão do Flow neste navegador. Ligue a extensão em Conectar ao Flow e envie de novo.";
@@ -53,7 +55,7 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
     const saved = savedChoice();
     setPersonas(list);
     setCustom({ name: saved.name, look: saved.look, photo: saved.photo });
-    setPersonaId(saved.id === "outra" && saved.look.trim() ? "outra" : list.some((item) => item.id === saved.id) ? saved.id : list[0]?.id ?? "outra");
+    setPersonaId(saved.id === "outra" && saved.look.trim() ? "outra" : resolvePersonaId(saved.id, list) ?? list[0]?.id ?? "outra");
   }, []);
   const remember = (id: string, values = custom) => { try { window.localStorage.setItem(CHOICE_KEY, JSON.stringify({ id, ...values })); } catch { /* só não lembra */ } };
   const choose = (id: string) => { setPersonaId(id); remember(id); };
@@ -177,7 +179,7 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
       const ok = await pushFlowPackage(raw, run.package);
       if (!ok) { patch(next.product.id, { state: "erro", note: NO_EXTENSION }); setAuto(false); return; }
       current.current = { runId: run.id, raw, label: run.package };
-      patch(next.product.id, { state: "gerando", runId: run.id, note: "Acompanhe abaixo. O próximo produto só vai quando este terminar." });
+      patch(next.product.id, { state: "gerando", runId: run.id, note: FLOW_NEXT });
     } catch (error) {
       patch(next.product.id, { state: "erro", note: (error as Error).message });
       setAuto(false);
@@ -208,6 +210,7 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
       if (!item || item.state !== "gerando") return;
       const done = mine.filter((job) => job.done).length;
       const failed = mine.filter((job) => job.error && !job.done).length;
+      if (!progress.running && done + failed === 0 && !progress.startedAt) { patch(item.product.id, { note: FLOW_NEXT }); return; }   // ninguém clicou em Começar ainda
       if (progress.running || done + failed < mine.length) {
         patch(item.product.id, { note: `${done} de ${mine.length} ${mine.length === 1 ? "vídeo pronto" : "vídeos prontos"}. O próximo produto só vai quando este terminar.` });
         return;
@@ -425,6 +428,11 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
           <p className="min-w-0 flex-1 basis-56 text-sm text-white/70" data-testid="looks-summary">
             {missing || `${chosenProducts.length} ${chosenProducts.length === 1 ? "produto" : "produtos"} com ${chosenPoses.length} ${chosenPoses.length === 1 ? "pose" : "poses"}: ${videos} ${videos === 1 ? "vídeo" : "vídeos"}, cerca de ${videos * chosen.credits} créditos de vídeo no seu Flow.`}
           </p>
+          {!missing && typeof account.credits === "number" && account.credits < videos * chosen.credits ? (
+            <p role="status" data-testid="looks-low-credits" className="basis-full rounded-[12px] border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
+              A sua conta do Flow mostra {account.credits} {account.credits === 1 ? "crédito" : "créditos"} e este envio pede cerca de {videos * chosen.credits}. Com pouco crédito o Flow pode recusar ou demorar bem mais. Confira os créditos no Flow antes de enviar.
+            </p>
+          ) : null}
           <select aria-label="Modelo do Flow" value={chosen.id} onChange={(event) => { setModel(event.target.value); saveFlowCategory(event.target.value); }} disabled={busy} className={`${field} sm:max-w-[250px]`}>
             {visibleFlowChoices(account.plan).map((item) => <option key={item.id} value={item.id}>{item.name} ({item.credits} créditos por vídeo)</option>)}
           </select>
@@ -443,7 +451,7 @@ export function LookFlow({ products, poses, active = true, pickRequest = null, o
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-white">{item.product.name}</p>
                   <p className={`text-xs ${item.state === "erro" ? "text-[#FF8A8E]" : item.state === "pronto" ? "text-[#4CC38A]" : "text-white/60"}`}>
-                    {item.state === "enviando" || item.state === "gerando" ? <Loader2 className="mr-1 inline size-3 animate-spin" /> : null}{STATE_TEXT[item.state]}
+                    {item.state === "enviando" || (item.state === "gerando" && item.note !== FLOW_NEXT) ? <Loader2 className="mr-1 inline size-3 animate-spin" /> : null}{item.state === "gerando" && item.note === FLOW_NEXT ? "Esperando o seu clique no Flow" : STATE_TEXT[item.state]}
                   </p>
                   {item.note ? <p className="mt-0.5 text-xs leading-relaxed text-white/60">{item.note}</p> : null}
                 </div>

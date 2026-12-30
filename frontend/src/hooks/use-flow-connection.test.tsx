@@ -124,3 +124,30 @@ describe("useFlowConnection avisa a troca de conta do Flow", () => {
     unmount();
   });
 });
+
+describe("useFlowConnection procura a extensão recém-instalada", () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it("sem a extensão pergunta de novo a cada 3 s e vira conectado assim que ela responde", async () => {
+    vi.useFakeTimers();
+    const asked = vi.fn();
+    const spy = vi.spyOn(window, "postMessage").mockImplementation((data: unknown) => { if ((data as { type?: string })?.type === "flow-status?") asked(); });
+    const { result, unmount } = renderHook(() => useFlowConnection(true, false));
+    expect(asked).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(6100); });
+    expect(result.current.state).toBe("no-extension");
+    const before = asked.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(9100); });
+    expect(asked.mock.calls.length - before).toBeGreaterThanOrEqual(3);   // antes era 1 pergunta a cada 30 s
+
+    await act(async () => { sayFlow({ loggedIn: true, version: "1.25.0" }); await Promise.resolve(); });
+    expect(result.current.state).toBe("connected");
+    const connectedAt = asked.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    expect(asked.mock.calls.length).toBe(connectedAt);                    // conectado, volta ao ritmo de 30 s
+
+    await act(async () => { result.current.recheck(); });
+    expect(asked.mock.calls.length).toBe(connectedAt + 1);                // "conferir agora" pergunta na hora
+    unmount(); spy.mockRestore();
+  });
+});

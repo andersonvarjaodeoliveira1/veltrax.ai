@@ -9,7 +9,8 @@ vi.mock("@/lib/looks-api", async (original) => ({
 vi.mock("@/lib/influencer-models", async (original) => ({ ...(await original<typeof import("@/lib/influencer-models")>()), fileToDataUrl: async () => "data:image/jpeg;base64,AVATAR" }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/flow-push", () => ({ pushFlowPackage: api.push }));
-vi.mock("@/hooks/use-flow-connection", () => ({ useFlowConnection: () => ({ state: "connected", account: { plan: "Ultra", credits: 100, seenAt: 1 } }) }));
+const flowAccount = vi.hoisted(() => ({ credits: 100 as number | null, plan: "Ultra" as string | null }));
+vi.mock("@/hooks/use-flow-connection", () => ({ useFlowConnection: () => ({ state: "connected", account: { plan: flowAccount.plan, credits: flowAccount.credits, seenAt: 1 } }) }));
 vi.mock("@/components/app/flow-run-panel", () => ({ FlowRunPanel: () => <div data-testid="run-panel" /> }));
 
 import { toast } from "sonner";
@@ -136,7 +137,7 @@ it("manda um produto por vez: o segundo só vai quando a extensão diz que o pri
   expect(pkg.videos[0].scenes.map((scene: { file: string }) => scene.file)).toEqual(["Look_aaaaaaaa_01_espelho-zoom.mp4", "Look_aaaaaaaa_02_giro.mp4"]);
 
   const rows = () => screen.getAllByTestId("looks-queue-item");
-  expect(within(rows()[0]).getByText("Gerando no Flow")).toBeInTheDocument();
+  expect(within(rows()[0]).getByText("Esperando o seu clique no Flow")).toBeInTheDocument();   // até clicar em Começar no Flow
   expect(within(rows()[1]).getByText("Na fila")).toBeInTheDocument();
   expect(screen.getByTestId("run-panel")).toBeInTheDocument();
 
@@ -146,6 +147,7 @@ it("manda um produto por vez: o segundo só vai quando a extensão diz que o pri
   // Ainda gerando: mostra a conta e segura o próximo.
   await progress({ running: true, jobs: [{ file: "Look_aaaaaaaa_01_espelho-zoom.mp4", done: true, error: "" }, { file: "Look_aaaaaaaa_02_giro.mp4", done: false, error: "" }] });
   expect(within(rows()[0]).getByText(/1 de 2 vídeos prontos/)).toBeInTheDocument();
+  expect(within(rows()[0]).getByText("Gerando no Flow")).toBeInTheDocument();
   expect(api.startRun).toHaveBeenCalledTimes(1);
   // Terminou: marca pronto, avisa a galeria e manda o próximo.
   await progress({ running: false, jobs: [{ file: "Look_aaaaaaaa_01_espelho-zoom.mp4", done: true, error: "" }, { file: "Look_aaaaaaaa_02_giro.mp4", done: true, error: "" }] });
@@ -157,7 +159,7 @@ it("manda um produto por vez: o segundo só vai quando a extensão diz que o pri
   await flush();
   expect(api.startRun).toHaveBeenCalledTimes(2);
   expect(api.startRun).toHaveBeenLastCalledWith("p2", "Camila", ["Selfie no espelho com zoom", "Giro completo"]);
-  expect(within(rows()[1]).getByText("Gerando no Flow")).toBeInTheDocument();
+  expect(within(rows()[1]).getByText("Esperando o seu clique no Flow")).toBeInTheDocument();
 });
 
 it("sem a extensão: para a fila, explica e deixa o resto esperando", async () => {
@@ -267,4 +269,32 @@ it("se o servidor não apagar, a foto fica e o erro aparece; foto na fila de env
   await flush();
   expect(screen.queryByRole("button", { name: "Apagar a foto Conjunto rosa" })).toBeNull();      // está sendo enviada
   expect(screen.getByRole("button", { name: "Apagar a foto Vestido vermelho" })).toBeInTheDocument();
+});
+
+it("avisa o que clicar no Flow depois do envio e alerta quando a conta do Flow tem pouco crédito", async () => {
+  flowAccount.credits = 0; flowAccount.plan = null;
+  window.localStorage.clear();
+  api.startRun.mockResolvedValue({ id: "abcdefgh12345678", name: "Look abcdefgh Conjunto rosa com Camila" });
+  api.push.mockResolvedValue(true);
+  open();
+  await flush();
+  fireEvent.click(screen.getAllByTestId("looks-pick")[0]);
+  expect(screen.getByTestId("looks-low-credits")).toHaveTextContent(/mostra 0 créditos e este envio pede cerca de \d+/);
+  fireEvent.click(screen.getByRole("button", { name: /Enviar ao Flow/ }));
+  await flush(); await flush();
+  expect(await screen.findByText(/Agora, na aba do Flow: clique em “Novo projeto”.*depois em “Começar”/)).toBeTruthy();
+  // a extensão guardou o pacote mas ninguém clicou em Começar: a fila não diz "gerando"
+  await progress({ at: Date.now(), running: false, total: 2, done: 0, errors: 0, phase: "", now: "", current: null, startedAt: 0, jobStartedAt: 0, dur: {}, jobs: [{ key: "0-0", vi: 0, si: 0, file: "Look_abcdefgh_01.mp4", done: false, error: "" }] });
+  expect(screen.getByText("Esperando o seu clique no Flow")).toBeTruthy();
+  expect(screen.getByText(/Agora, na aba do Flow/)).toBeTruthy();
+  flowAccount.credits = 100; flowAccount.plan = "Ultra";
+});
+
+it("com crédito suficiente não mostra o alerta", async () => {
+  flowAccount.credits = 100000;
+  open();
+  await flush();
+  fireEvent.click(screen.getAllByTestId("looks-pick")[0]);
+  expect(screen.queryByTestId("looks-low-credits")).toBeNull();
+  flowAccount.credits = 100;
 });

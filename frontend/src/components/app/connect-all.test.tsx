@@ -2,7 +2,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const flow = vi.hoisted(() => ({ state: "connected" as string }));
-vi.mock("@/hooks/use-flow-connection", () => ({ useFlowConnection: () => ({ state: flow.state, account: { plan: null, credits: null } }) }));
+const flow2 = vi.hoisted(() => ({ recheck: vi.fn() }));
+vi.mock("@/hooks/use-flow-connection", () => ({ useFlowConnection: () => ({ state: flow.state, account: { plan: null, credits: null }, recheck: flow2.recheck }) }));
 const probe = vi.hoisted(() => ({ value: "ready" as string }));
 vi.mock("@/lib/account-ai", async (orig) => ({ ...(await orig<typeof import("@/lib/account-ai")>()), probeSite: vi.fn(async () => probe.value) }));
 import { ConnectAll } from "./connect-all";
@@ -56,5 +57,25 @@ describe("ConnectAll", () => {
     render(<ConnectAll />);
     await waitFor(() => expect(screen.getByTestId("connect-step-gem")).toHaveAttribute("data-state", "active"));
     expect(window.localStorage.getItem("gv-gemini-ok-v1")).toBeNull();
+  });
+  it("without the extension says it keeps looking and lets the member check right away", async () => {
+    flow.state = "no-extension"; probe.value = "notab"; flow2.recheck.mockClear();
+    render(<ConnectAll />);
+    expect(screen.getByTestId("connect-step-ext")).toHaveTextContent(/Continuo procurando sozinho/);
+    expect(screen.getByText("Confiro sozinho a cada 3 segundos.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Já instalei, conferir agora" }));
+    expect(flow2.recheck).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Procurando a extensão…" })).toBeDisabled();
+    expect(screen.getByText("Aguarde alguns segundos.")).toBeTruthy();
+  });
+  it("while still checking says to wait instead of looking stuck", () => {
+    flow.state = "unknown"; probe.value = "notab";
+    render(<ConnectAll />);
+    expect(screen.getByTestId("connect-step-ext")).toHaveTextContent("Procurando a extensão no Chrome, aguarde…");
+  });
+  it("with the extension found, the Gemini step says it is checking the account", async () => {
+    flow.state = "logged-out"; probe.value = "checking";
+    render(<ConnectAll />);
+    await waitFor(() => expect(screen.getByTestId("connect-step-gem")).toHaveTextContent("Conferindo a sua conta, aguarde…"));
   });
 });

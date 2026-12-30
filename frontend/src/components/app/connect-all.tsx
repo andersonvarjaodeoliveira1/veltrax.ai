@@ -15,7 +15,9 @@ const rememberedGemini = () => { try { const at = Number(window.localStorage.get
 
 /** O passo a passo único: extensão, Flow e Gemini (mesma conta Google). Cada passo anima quando conclui e a barra mostra o avanço. */
 export function ConnectAll() {
-  const { state, account } = useFlowConnection(true, false);
+  const { state, account, recheck } = useFlowConnection(true, false);
+  const [looking, setLooking] = useState(false);
+  const lookNow = () => { setLooking(true); recheck?.(); window.setTimeout(() => setLooking(false), 2600); };
   const [gemini, setGemini] = useState<SiteState | "checking">("checking");
   // Depois de logar uma vez, o Gemini fica verde mesmo com a aba fechada: só volta a pendente se a extensão vir que a conta saiu.
   const [remembered, setRemembered] = useState(false);
@@ -45,22 +47,29 @@ export function ConnectAll() {
     void probeSite("gemini", true).then((result) => setGemini(result));
   }, [state, gemini, remembered]);
 
-  // Extensão recém-instalada só aparece depois de recarregar a página: ao voltar para esta aba, recarrega sozinho (no máximo a cada 20 s).
+  // A extensão liga a ponte nas abas abertas ao ser instalada e o site procura a cada 3 s. Se mesmo assim ela não aparecer
+  // (versão antiga, aba protegida), ao voltar para esta aba espera 5 s e recarrega sozinho, no máximo a cada 20 s.
   const [downloaded, setDownloaded] = useState(false);
+  useEffect(() => { try { setDownloaded(window.sessionStorage.getItem("gv-connect-baixou") === "1"); } catch { /* sem storage */ } }, []);
+  const markDownloaded = () => { setDownloaded(true); try { window.sessionStorage.setItem("gv-connect-baixou", "1"); } catch { /* sem storage */ } };
   useEffect(() => {
     if (state !== "no-extension" || !downloaded) return;
+    let timer = 0;
     const onBack = () => {
       if (document.visibilityState !== "visible") return;
-      try {
-        const last = Number(window.sessionStorage.getItem("gv-connect-reload") || 0);
-        if (Date.now() - last < 20_000) return;
-        window.sessionStorage.setItem("gv-connect-reload", String(Date.now()));
-      } catch { /* sem storage: recarrega mesmo assim */ }
-      window.location.reload();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        try {
+          const last = Number(window.sessionStorage.getItem("gv-connect-reload") || 0);
+          if (Date.now() - last < 20_000) return;
+          window.sessionStorage.setItem("gv-connect-reload", String(Date.now()));
+        } catch { /* sem storage: recarrega mesmo assim */ }
+        window.location.reload();
+      }, 5000);
     };
     document.addEventListener("visibilitychange", onBack);
     window.addEventListener("focus", onBack);
-    return () => { document.removeEventListener("visibilitychange", onBack); window.removeEventListener("focus", onBack); };
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", onBack); window.removeEventListener("focus", onBack); };
   }, [state, downloaded]);
 
   const extOk = state !== "no-extension" && state !== "unknown";
@@ -102,9 +111,9 @@ export function ConnectAll() {
   }, [all, started]);
 
   const steps = [
-    { id: "ext", label: "Instalar a extensão", ok: extOk, wait: state === "unknown", text: extOk ? (outdated ? `Instalada (${account.version}), mas a nova é a ${EXT_VERSION}. Baixe de novo abaixo.` : `Instalada${account.version ? ` (${account.version})` : ""}`) : "Ainda não encontrei no Chrome." },
-    { id: "flow", label: "Entrar no Flow", ok: flowOk, wait: extOk && started && !flowOk, text: flowOk ? `Conta conectada${account.plan ? ` · plano ${account.plan}` : ""}${account.credits !== null ? ` · ${account.credits} créditos` : ""}` : extOk ? "Entre com a sua conta Google na aba do Flow." : "Depende da extensão." },
-    { id: "gem", label: "IA grátis (Gemini)", ok: geminiOk, wait: extOk && started && !geminiOk, text: geminiOk ? "Pronta, sem custo." : !extOk ? "Depende da extensão." : gemini === "login" || gemini === "guest" ? "Entre na mesma conta Google." : "Abra o Gemini e entre." },
+    { id: "ext", label: "Instalar a extensão", ok: extOk, wait: !extOk, text: extOk ? (outdated ? `Instalada (${account.version}), mas a nova é a ${EXT_VERSION}. Baixe de novo abaixo.` : `Instalada${account.version ? ` (${account.version})` : ""}`) : state === "unknown" ? "Procurando a extensão no Chrome, aguarde…" : "Ainda não encontrei no Chrome. Continuo procurando sozinho: assim que você instalar, este passo fica verde." },
+    { id: "flow", label: "Entrar no Flow", ok: flowOk, wait: extOk && !flowOk, text: flowOk ? `Conta conectada${account.plan ? ` · plano ${account.plan}` : ""}${account.credits !== null ? ` · ${account.credits} créditos` : ""}` : extOk ? "Entre com a sua conta Google na aba do Flow." : "Depende da extensão." },
+    { id: "gem", label: "IA grátis (Gemini)", ok: geminiOk, wait: extOk && !geminiOk && (started || gemini === "checking"), text: geminiOk ? "Pronta, sem custo." : !extOk ? "Depende da extensão." : gemini === "checking" ? "Conferindo a sua conta, aguarde…" : gemini === "login" || gemini === "guest" ? "Entre na mesma conta Google." : "Abra o Gemini e entre." },
   ];
   const doneCount = steps.filter((s) => s.ok).length;
   const current = steps.findIndex((s) => !s.ok);
@@ -132,12 +141,20 @@ export function ConnectAll() {
 
       {(!extOk || outdated) && state !== "unknown" && (
         <div data-testid="step-extension" className="space-y-2 rounded-[14px] border border-border bg-background/40 p-3">
-          <a href="/extensao/clipgringa-flow.zip" download onClick={() => setDownloaded(true)} className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm hover:text-foreground"><Download className="size-4" /> Baixar a extensão ({EXT_VERSION})</a>
+          <a href="/extensao/clipgringa-flow.zip" download onClick={markDownloaded} className="inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm hover:text-foreground"><Download className="size-4" /> Baixar a extensão ({EXT_VERSION})</a>
           <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
             <li>Clique com o botão direito no arquivo baixado e escolha “Extrair tudo”.</li>
             <li>No Chrome, abra <span className="font-mono">chrome://extensions</span> e ligue o “Modo do desenvolvedor”.</li>
-            <li>Clique em “Carregar sem compactação” e escolha a pasta extraída (a que tem o <span className="font-mono">manifest.json</span>). Depois volte para esta aba: ela atualiza sozinha.</li>
+            <li>Clique em “Carregar sem compactação” e escolha a pasta extraída (a que tem o <span className="font-mono">manifest.json</span>). Depois volte para esta aba: ela atualiza sozinha em poucos segundos.</li>
           </ol>
+          {!extOk && (
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button type="button" onClick={lookNow} disabled={looking} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-gradient-to-br from-[#8B5CF6] to-[#7B3FE4] px-4 py-2 text-sm font-medium text-white disabled:opacity-70">
+                {looking ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{looking ? "Procurando a extensão…" : "Já instalei, conferir agora"}
+              </button>
+              <span role="status" className="text-xs text-muted-foreground">{looking ? "Aguarde alguns segundos." : "Confiro sozinho a cada 3 segundos."}</span>
+            </div>
+          )}
         </div>
       )}
 
