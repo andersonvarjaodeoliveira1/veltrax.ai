@@ -1147,11 +1147,17 @@
 
   const isNewProject = (b) => visible(b) && /(novo projeto|new project)/i.test(`${text(b)} ${b.getAttribute("aria-label") || ""}`.trim());
 
+  // No Flow novo (flow.google.com) o "Novo projeto" fica dentro da aba "Projetos" da tela inicial.
+  const isProjectsTab = (b) => visible(b) && /(^|\s)(projetos|projects)$/i.test(text(b).trim()) && b.getAttribute("aria-selected") !== "true";
+  const findProjectsTab = () => $$("[role=tab]", document).find(isProjectsTab) || null;
+  const findNewProject = () => $$("button, [role=button], a", document).find(isNewProject) || null;
+
   // Garante que estamos dentro de um projeto do Flow: abre um novo sozinho quando preciso.
   async function ensureProject() {
     if (inProject()) return true;
     setNow("Abrindo um novo projeto no Flow…");
-    const btn = await waitFor(() => $$("button, [role=button], a", document).find(isNewProject), 15000);
+    if (!findNewProject()) { const tab = findProjectsTab(); if (tab) { tab.click(); await sleep(800); } }
+    const btn = await waitFor(findNewProject, 15000);
     if (!btn) {
       if (!/\/tools\/flow/.test(location.pathname)) { setNow("Indo para a página do Flow…"); location.href = FLOW_HOME; }
       return false;
@@ -1284,8 +1290,16 @@
     const inside = inProject() && editor() && visible(editor());
     if (!inside) {
       el("go").style.display = "none"; el("go").classList.remove("pulse");
-      placeRing($$("button, [role=button], a", document).find(isNewProject) || null);
-      if (lastGuide !== "new") { lastGuide = "new"; setNow("Pacote salvo. Passo 1: clique em “Novo projeto” aqui no Flow. Quando o projeto abrir, aparece o botão Começar."); }
+      const newBtn = findNewProject();
+      const tab = newBtn ? null : findProjectsTab();
+      placeRing(newBtn || tab);
+      const step = tab ? "tab" : "new";
+      if (lastGuide !== step) {
+        lastGuide = step;
+        setNow(tab
+          ? "Pacote salvo. Passo 1: clique em “Projetos” (marcado em roxo) e depois em “Novo projeto”. Quando o projeto abrir, aparece o botão Começar."
+          : "Pacote salvo. Passo 1: clique em “Novo projeto” (marcado em roxo). Quando o projeto abrir, aparece o botão Começar.");
+      }
       return;
     }
     placeRing(null); el("go").style.display = ""; el("go").classList.add("pulse");

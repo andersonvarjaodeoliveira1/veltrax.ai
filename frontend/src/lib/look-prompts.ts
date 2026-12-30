@@ -111,7 +111,8 @@ export function lookVideoPrompt(pose: LookPose): string {
   return [
     "Vertical 9:16, 8 seconds, one continuous shot. Same person, same outfit and same place as the first frame.",
     pose.video,
-    "Natural handheld smartphone feel, realistic fabric movement, no cuts. No speech, soft ambient room sound, no music. No text on screen, no logos.",
+    // Áudio descrito de forma simples e positiva (30/12): com "No speech, ..., no music" o Flow devolveu "Falha ao gerar o áudio" no teste do dono.
+    "Natural handheld smartphone feel, realistic fabric movement, no cuts. Audio: quiet indoor room tone with soft fabric rustle and light footsteps, nobody talks. No text on screen, no logos.",
   ].join(" ");
 }
 

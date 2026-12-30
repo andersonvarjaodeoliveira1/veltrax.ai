@@ -412,6 +412,10 @@ Em 21/12 ele pediu cada parte separada e a liberação aos membros depois do tes
     tem quatro modos (`data-mode`): `waiting` ("Falta um clique seu no Flow", passos e "Abrir o Flow"), `running`
     ("Gerando agora: <cena>, <etapa>. Cena N de T.", cena da vez destacada e pulsando), `paused` (diz como continuar)
     e `done`. O texto da extensão ("aqui no Flow") não aparece mais no site nesses modos.
+  - **Extensão 1.25.1:** no Flow novo (`flow.google.com`) o botão "Novo projeto" fica dentro da aba "Projetos" da tela
+    inicial, e o guia mandava clicar num botão que não estava na tela (conferido no Chrome do dono em 30/12). Agora o
+    guia marca a aba "Projetos" quando o botão não está à vista (`findProjectsTab`), e o `ensureProject` abre a aba
+    sozinho antes de procurar o botão.
   - Aviso de pouco crédito na barra de envio (`looks-low-credits`) quando a conta do Flow mostra menos créditos do que
     o envio pede. Não bloqueia.
 - **O que ficou de fora de propósito:** live com vídeo injetado por câmera virtual, rodízio de várias contas do Google
