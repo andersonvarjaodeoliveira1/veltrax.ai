@@ -37,7 +37,8 @@ describe("poses de look", () => {
     expect(prompt).toContain("8 seconds");
     expect(prompt).toContain("Same person, same outfit and same place as the first frame.");
     expect(prompt).toContain(LOOK_POSES[3].video);
-    expect(prompt).toContain("No speech");
+    expect(prompt).toContain("nobody talks");
+    expect(prompt).not.toMatch(/no music|No speech/);
   });
 });
 
