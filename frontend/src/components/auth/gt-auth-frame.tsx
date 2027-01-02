@@ -1,37 +1,64 @@
 import Image from "next/image";
 import Link from "next/link";
+import { Check, Play } from "lucide-react";
 
 /**
- * Moldura das telas de criar acesso e de espera, no formato do AdsGringa:
- * formulário claro à esquerda e painel roxo da marca à direita (some no celular).
+ * Moldura das telas de entrada, criar acesso e de espera.
+ * Formulário claro à esquerda e um painel de marca à direita com três cortes 9:16,
+ * como o produto entrega. Some no celular para o formulário ocupar a tela.
  */
 export function GtAuthFrame({ children }: { children: React.ReactNode }) {
   return (
-    <div data-no-translate className="grid min-h-dvh bg-[#FCFCFD] text-[#171717] lg:grid-cols-2">
-      <div className="flex flex-col px-6 py-8 sm:px-12">
-        <Link href="/" className="flex items-center gap-2 text-lg font-bold tracking-tight text-[#0F172A] lg:hidden">
-          <Image src="/logo.png" alt="" width={24} height={24} className="size-6" priority />ClipGringa
+    <div data-no-translate className="relative isolate grid min-h-dvh overflow-hidden bg-[#FAF9FC] text-[#171717] lg:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)]">
+      <div className="pointer-events-none absolute -left-44 top-1/4 -z-10 size-[520px] rounded-full bg-[#7B3FE4]/[0.055] blur-[110px]" />
+      <div className="flex flex-col px-6 py-7 sm:px-10 lg:px-14 lg:py-10">
+        <Link href="/" className="flex w-fit items-center gap-2.5 font-display text-lg font-bold tracking-tight text-[#15121C]">
+          <Image src="/logo.png" alt="" width={30} height={30} className="size-[30px] rounded-[9px] shadow-[0_4px_12px_rgba(60,20,120,0.18)]" priority />
+          <span>ClipGringa</span>
+          <span className="hidden rounded-full border border-[#E6DDF6] bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7B3FE4] sm:inline-flex">Gringatools</span>
         </Link>
-        <div className="mx-auto flex w-full max-w-[450px] flex-1 flex-col justify-center py-10">{children}</div>
+        <div className="mx-auto flex w-full max-w-[450px] flex-1 flex-col justify-center py-10 sm:py-12">{children}</div>
+        <p className="text-center text-xs text-[#9A94A8] lg:text-left">Cortes virais com IA · por Gringatools</p>
       </div>
-      <aside aria-hidden className="relative hidden overflow-hidden bg-[#7B3FE4] text-white lg:block">
-        <div className="absolute -left-40 -top-56 size-[560px] rotate-12 rounded-[120px] bg-white/[0.06]" />
-        <div className="absolute -bottom-64 left-24 size-[620px] rotate-45 rounded-[140px] bg-white/[0.05]" />
-        <div className="absolute -right-52 top-24 size-[520px] rotate-45 rounded-[120px] bg-black/[0.05]" />
-        <div className="relative flex h-full flex-col items-center justify-center gap-12 px-10 py-12 text-center">
-          <div>
-            <p className="flex items-center justify-center gap-3 text-5xl tracking-tight">
-              <Image src="/logo.png" alt="" width={40} height={40} className="size-10 rounded-lg" priority />
-              <span><span className="font-light italic">clip</span><span className="font-extrabold">gringa</span></span>
-            </p>
-            <p className="mt-2 text-sm font-semibold text-white/90">por Gringatools</p>
+
+      <aside aria-hidden className="relative hidden overflow-hidden text-white lg:flex lg:flex-col">
+        <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_88%_0%,#C4A5FF_0%,transparent_46%),radial-gradient(95%_70%_at_6%_100%,#FF9A62_0%,transparent_44%),linear-gradient(155deg,#1B0A43_0%,#4B1DA8_52%,#7B3FE4_100%)]" />
+        <div
+          className="pointer-events-none absolute inset-0 opacity-60"
+          style={{
+            backgroundImage: "linear-gradient(to right, rgba(255,255,255,.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,.06) 1px, transparent 1px)",
+            backgroundSize: "64px 64px",
+            maskImage: "radial-gradient(ellipse at 50% 35%, black 30%, transparent 78%)",
+            WebkitMaskImage: "radial-gradient(ellipse at 50% 35%, black 30%, transparent 78%)",
+          }}
+        />
+        <div className="relative flex flex-1 flex-col px-10 py-10 xl:px-14 xl:py-12">
+          <div className="flex items-center gap-3 text-sm font-medium text-white/80">
+            <span className="grid size-8 place-items-center rounded-xl bg-white/10 ring-1 ring-white/15 backdrop-blur-sm">
+              <Image src="/logo.png" alt="" width={20} height={20} className="size-5 rounded-md" />
+            </span>
+            <span><span className="font-light italic">clip</span><span className="font-extrabold">gringa</span> <span className="text-white/55">por Gringatools</span></span>
           </div>
-          <ShowcaseCards />
-          <div className="max-w-xl">
-            <p className="text-3xl font-bold leading-tight tracking-tight">Cortes, vídeos com IA e avatar num só lugar</p>
-            <p className="mt-4 text-sm leading-relaxed text-white/90">
-              Transforme vídeos longos em <span className="font-medium text-[#FFC83D]">cortes prontos para postar</span>, modele um <span className="font-medium text-[#FFC83D]">vídeo que já vende</span>,<br />crie sua influencer com IA e junte as cenas com legenda.
+
+          <div className="mt-8 max-w-[450px] xl:mt-10">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#FFD36E]">Estúdio de cortes com IA</p>
+            <h2 className="mt-3 font-display text-[38px] font-bold leading-[1.02] tracking-[-0.025em] xl:text-[46px]">
+              Um vídeo longo.<br /><span className="text-white/60">Uma semana de cortes.</span>
+            </h2>
+            <p className="mt-4 max-w-[400px] text-[15px] leading-relaxed text-white/75">
+              Envie o vídeo. A IA encontra os melhores momentos, enquadra quem fala e legenda — você só publica.
             </p>
+          </div>
+
+          <ClipShowcase />
+
+          <div className="mt-auto flex flex-wrap gap-x-5 gap-y-2 pt-6 text-xs font-medium text-white/75">
+            {["Legenda sincronizada", "Rosto centralizado", "Nota de potencial viral"].map((item) => (
+              <span key={item} className="inline-flex items-center gap-1.5">
+                <span className="grid size-4 place-items-center rounded-full bg-white/15"><Check className="size-2.5 text-[#FFD36E]" /></span>
+                {item}
+              </span>
+            ))}
           </div>
         </div>
       </aside>
@@ -39,68 +66,69 @@ export function GtAuthFrame({ children }: { children: React.ReactNode }) {
   );
 }
 
-const card = "rounded-lg bg-white p-4 text-left text-[#171717] shadow-[0_10px_30px_rgb(0_0_0/0.12)]";
-const tool = "text-[10px] text-[#737373]";
-const SCENES = [["Cena 1", "Gancho", true], ["Cena 2", "Problema", true], ["Cena 3", "Prova", true], ["Cena 4", "Chamada final", false]] as const;
-const CLIPS = [["Corte 1", "0:42", 92], ["Corte 2", "0:31", 88], ["Corte 3", "0:55", 81]] as const;
-
-/** Um cartão por ferramenta do ClipGringa, com os nomes que a pessoa vê no menu. */
-function ShowcaseCards() {
+/** Três cortes verticais em leque: o produto que a pessoa recebe depois de entrar. */
+function ClipShowcase() {
   return (
-    <div className="grid w-full max-w-[500px] grid-cols-2 gap-4">
-      <div className={card}>
-        <p className={tool}>Vídeo orgânico</p>
-        <p className="mt-0.5 text-xs font-semibold">Cenas do seu vídeo</p>
-        <ul className="mt-3 space-y-2">
-          {SCENES.map(([scene, role, ready]) => (
-            <li key={scene} className="flex items-center gap-2 text-[10px]">
-              <span className="font-medium">{scene}</span>
-              <span className="text-[#737373]">{role}</span>
-              <span className={`ml-auto rounded px-1.5 py-0.5 text-[9px] ${ready ? "bg-[#E8F7EF] text-[#15803D]" : "bg-[#F4F4F6] text-[#525252]"}`}>{ready ? "Pronta" : "Gerando"}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className={card}>
-        <p className={tool}>Avatar influencer</p>
-        <p className="mt-0.5 text-xs font-semibold">Sua influencer com IA</p>
-        <div className="mt-3 flex items-center gap-3">
-          <span className="flex size-12 shrink-0 items-end justify-center overflow-hidden rounded-full bg-[#EDE7FB]">
-            <span className="h-5 w-8 rounded-t-full bg-[#7B3FE4]" />
-          </span>
-          <div className="min-w-0 space-y-1.5">
-            <span className="block h-1.5 w-20 rounded-full bg-[#D9D9DE]" />
-            <span className="block h-1.5 w-14 rounded-full bg-[#EEEEF1]" />
-          </div>
-        </div>
-        <div className="mt-3 flex gap-1.5">
-          {[0, 1, 2].map((i) => <span key={i} className="h-10 flex-1 rounded-md bg-[#EDE7FB]" />)}
-        </div>
-      </div>
-      <div className={card}>
-        <p className={tool}>Cortes para TikTok</p>
-        <div className="mt-0.5 flex justify-between text-xs font-semibold"><span>Cortes prontos</span><span className="text-[9px] font-normal text-[#737373]">Nota viral</span></div>
-        <ul className="mt-3 space-y-2">
-          {CLIPS.map(([name, time, score]) => (
-            <li key={name} className="flex items-center gap-2 text-[10px]">
-              <span className="h-5 w-3.5 rounded-sm bg-[#EDE7FB]" />
-              <span className="font-medium">{name}</span>
-              <span className="text-[#737373]">{time}</span>
-              <span className="ml-auto font-semibold tabular-nums">{score}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className={card}>
-        <p className={tool}>Juntar vídeos</p>
-        <p className="mt-0.5 text-xs font-semibold">Vídeo final com legenda</p>
-        <div className="mt-3 flex items-center gap-1.5">
-          {[0, 1, 2].map((i) => <span key={i} className="h-9 w-6 rounded-sm bg-[#EDE7FB]" />)}
-          <span className="px-1 text-[#737373]">→</span>
-          <span className="flex h-14 w-9 items-end justify-center rounded-md bg-[#7B3FE4] pb-1.5"><span className="h-1 w-5 rounded-full bg-white" /></span>
-        </div>
-        <p className="mt-3 text-[10px] text-[#737373]">Cenas na ordem, com legenda e título</p>
-      </div>
+    <div className="relative mx-auto my-7 h-[300px] w-full max-w-[430px] xl:my-8 xl:h-[325px]">
+      {/* Controles de drift são só CSS (translate), então não interferem no rotate de cada cartão. */}
+      <ClipCard
+        className="left-[4%] top-[38px] z-10 w-[138px] -rotate-[9deg] bg-[linear-gradient(160deg,#2E63F6_0%,#5B36D6_52%,#150B2E_100%)]"
+        delay="cg-drift-delayed"
+        label="Corte 02"
+        score={81}
+        lines={["VOCÊ NÃO", "PRECISA", "DISSO"]}
+        accentIndex={2}
+      />
+      <ClipCard
+        className="right-[3%] top-[22px] z-10 w-[142px] rotate-[8deg] bg-[linear-gradient(160deg,#FFC46B_0%,#E8564F_50%,#2B1248_100%)]"
+        delay=""
+        label="Corte 03"
+        score={88}
+        lines={["3 PASSOS", "PARA VENDER"]}
+        accentIndex={1}
+      />
+      <ClipCard
+        className="left-1/2 top-0 z-20 -ml-[81px] w-[162px] -rotate-[1.5deg] bg-[linear-gradient(165deg,#7A5AFF_0%,#C53FCB_50%,#FF8E5B_100%)] shadow-[0_34px_70px_-24px_rgba(8,2,30,0.9),0_0_0_1px_rgba(255,255,255,0.16)] xl:-ml-[86px] xl:w-[172px]"
+        delay="cg-drift"
+        label="Corte 01"
+        score={92}
+        lines={["ELE REVELOU", "O MÉTODO"]}
+        accentIndex={1}
+        play
+      />
+    </div>
+  );
+}
+
+function ClipCard({ className, delay, label, score, lines, accentIndex, play = false }: {
+  className: string; delay: string; label: string; score: number; lines: string[]; accentIndex: number; play?: boolean;
+}) {
+  return (
+    <div className={`absolute aspect-[9/16] overflow-hidden rounded-[22px] ${delay} ${className}`}>
+      <span className="absolute -left-10 top-8 size-32 rounded-full bg-white/20 blur-2xl" />
+      <span className="absolute -right-12 bottom-20 size-36 rounded-full bg-black/25 blur-2xl" />
+      {play ? (
+        <>
+          <span className="absolute left-1/2 top-[29%] size-[70px] -translate-x-1/2 rounded-full bg-[#2A123D]/80 ring-1 ring-white/25 [box-shadow:0_0_0_10px_rgba(255,255,255,0.08)]" />
+          <span className="absolute left-1/2 top-[41%] h-[88px] w-[120px] -translate-x-1/2 rounded-t-[60px] bg-[#2A123D]/80" />
+        </>
+      ) : (
+        <span className="absolute left-1/2 top-[26%] h-24 w-20 -translate-x-1/2 rounded-full border border-white/15 bg-white/10 backdrop-blur-[2px]" />
+      )}
+      <span className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/35 to-transparent" />
+      <span className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+      <span className="absolute left-2.5 top-2.5 rounded-full bg-black/30 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-white/85 backdrop-blur-sm">{label}</span>
+      <span className="absolute right-2.5 top-2.5 rounded-full bg-black/35 px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#FFD36E] backdrop-blur-sm">{score}</span>
+      {play ? (
+        <span className="absolute left-1/2 top-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/15 ring-1 ring-white/30 backdrop-blur-sm">
+          <Play className="size-3.5 translate-x-px fill-white text-white" />
+        </span>
+      ) : null}
+      <p className="absolute inset-x-3 bottom-3 text-center font-display text-[15px] font-extrabold uppercase leading-[1.06] tracking-[0.01em] drop-shadow-[0_2px_8px_rgba(0,0,0,0.55)]">
+        {lines.map((line, index) => (
+          <span key={line} className={`block ${index === accentIndex ? "text-[#FFD36E]" : "text-white"}`}>{line}</span>
+        ))}
+      </p>
     </div>
   );
 }

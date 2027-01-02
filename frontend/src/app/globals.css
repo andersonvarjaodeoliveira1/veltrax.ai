@@ -51,6 +51,7 @@
 }
 
 :root {
+  color-scheme: light;
   --radius: 1.125rem;
   --brand: oklch(0.64 0.2 38);
   --brand-foreground: oklch(0.99 0.005 60);
@@ -91,46 +92,49 @@
 
 .dark {
   /* Visual Gringatools: fundo escuro, roxo da marca, cartões com borda fina */
+  color-scheme: dark;
   --brand: #7b3fe4;
   --brand-foreground: #ffffff;
   --brand-soft: #2a1a52;
-  --canvas: #09080c;
-  --background: #09080c;
-  --foreground: #f4f2f8;
-  --card: #141316;
-  --card-foreground: #f4f2f8;
-  --popover: #141316;
-  --popover-foreground: #f4f2f8;
+  --canvas: #08070c;
+  --background: #08070c;
+  --foreground: #f5f3fa;
+  --card: #111017;
+  --card-foreground: #f5f3fa;
+  --popover: #14111c;
+  --popover-foreground: #f5f3fa;
   --primary: #7b3fe4;
   --primary-foreground: #ffffff;
-  --secondary: #1b1a1f;
-  --secondary-foreground: #f4f2f8;
-  --muted: #1b1a1f;
-  --muted-foreground: #a7a3b3;
-  --accent: #1b1a1f;
-  --accent-foreground: #f4f2f8;
-  --destructive: #f0466b;
-  --border: rgba(255, 255, 255, 0.1);
-  --input: rgba(255, 255, 255, 0.14);
-  --ring: #a98bff;
+  --secondary: #191622;
+  --secondary-foreground: #f5f3fa;
+  --muted: #17141f;
+  --muted-foreground: #a8a2b8;
+  --accent: #1b1726;
+  --accent-foreground: #f5f3fa;
+  --destructive: #ff5c7a;
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.13);
+  --ring: #b39dff;
   --chart-1: #9b6bff;
   --chart-2: #c9832a;
   --chart-3: #3a9bbb;
   --chart-4: #5bd69a;
   --chart-5: #f5b454;
-  --sidebar: #141316;
-  --sidebar-foreground: #f4f2f8;
+  --sidebar: #0d0b12;
+  --sidebar-foreground: #f5f3fa;
   --sidebar-primary: #7b3fe4;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1b1a1f;
-  --sidebar-accent-foreground: #f4f2f8;
-  --sidebar-border: rgba(255, 255, 255, 0.1);
-  --sidebar-ring: #a98bff;
+  --sidebar-accent: #191622;
+  --sidebar-accent-foreground: #f5f3fa;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-ring: #b39dff;
 }
 
 /* Brilho radial roxo no canto superior direito */
 .dark body {
-  background-image: radial-gradient(900px 500px at 100% -10%, rgba(123, 63, 228, 0.22), transparent 60%);
+  background-image:
+    radial-gradient(900px 500px at 100% -10%, rgba(123, 63, 228, 0.18), transparent 60%),
+    radial-gradient(700px 420px at 0% 100%, rgba(123, 63, 228, 0.055), transparent 65%);
   background-attachment: fixed;
 }
 
@@ -138,8 +142,19 @@
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
   body {
     @apply bg-background text-foreground font-sans;
+    font-feature-settings: "liga" 1, "calt" 1;
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
   }
 }
 
@@ -353,3 +368,14 @@ button[class*="to-[#7B3FE4]"]:active::before { animation-delay: 0.12s; border-co
 .qc-in { animation: qc-in .42s cubic-bezier(.2,.8,.2,1) both; }
 .qc-chip { animation: qc-chip .45s cubic-bezier(.2,.8,.2,1) both; }
 .qc-pick { animation: qc-pick .3s ease-out; border-color: #7B3FE4 !important; background: rgb(123 63 228 / .35) !important; }
+
+/* Entrada: os cortes do painel da marca flutuam de leve, sem tirar a leitura do formulário */
+@keyframes cg-drift {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -8px; }
+}
+.cg-drift { animation: cg-drift 9s ease-in-out infinite; }
+.cg-drift-delayed { animation: cg-drift 10s ease-in-out -3.5s infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .cg-drift, .cg-drift-delayed { animation: none; }
+}

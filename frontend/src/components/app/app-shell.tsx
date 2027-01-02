@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BarChart3, Coins, CornerDownLeft, Download, Film, FlaskConical, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Radio, Scissors, Megaphone, Search, Shield, ShoppingCart, Tag, UserRound, Workflow, Shirt } from "lucide-react";
+import { ArrowRight, BarChart3, Briefcase, Coins, CornerDownLeft, Download, Film, FlaskConical, FolderOpen, LogOut, KeyRound, Link2, MessageCircle, Plus, Radar, Radio, Scissors, Megaphone, RotateCcw, Search, Settings2, Shield, ShoppingCart, Tag, UserRound, Workflow, Shirt } from "lucide-react";
 import { toast } from "sonner";
 import { TestBanner } from "@/components/app/test-banner";
 import { AccountAiRelay } from "@/components/app/account-ai-relay";
@@ -29,7 +29,7 @@ import { getUpgradeState } from "@/components/billing/upgrade-prompt";
 import { fetchGenerations, timeAgo, type GenerationSummary } from "@/lib/generations";
 import { StatusBadge } from "@/components/app/status-badge";
 import { Announcements } from "@/components/announcements";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,11 @@ import { DISPLAY_NAME } from "@/lib/site";
 import { useI18n } from "@/lib/i18n";
 import { AiProblemDialog } from "@/components/app/ai-problem-dialog";
 import { DOWNLOADER_HD_URL, DOWNLOADER_URL } from "@/lib/downloaders";
+import { Button } from "@/components/ui/button";
+import {
+  SIDEBAR_SPACES, SIDEBAR_SPACE_LABELS, buildDefaultSidebarLayout, clearSavedSidebarLayout,
+  readSavedSidebarLayout, saveSidebarLayout, useSidebarSpace, type SidebarLayout, type SidebarSpace,
+} from "@/lib/sidebar-spaces";
 
 type NavItem = { href: string; label: string; icon: typeof Film; match: (path: string) => boolean; external?: boolean; badge?: string; group?: string; sub?: string; tile?: boolean; primary?: boolean };
 
@@ -75,6 +80,12 @@ const SUB_HEAD: Record<string, { icon: typeof Film; badge?: string }> = { [LOOKS
 /** O menu do membro, com o Looks depois do bloco de cortes e o Radar depois de Juntar vídeos, quando liberados. */
 const memberNav = (looks: boolean, radar: NavItem | null): NavItem[] => NAV.flatMap((item) =>
   item.href === DOWNLOADER_HD_URL && looks ? [item, ...LOOK_ITEMS] : item.href === "/juntar-videos" && radar ? [item, radar] : [item]);
+
+/** Hrefs que começam na aba Pessoal; as demais ferramentas ficam na aba Trabalho. */
+const PERSONAL_DEFAULT_HREFS = [
+  "/", "/list", "/folders", DOWNLOADER_URL, DOWNLOADER_HD_URL, "/automacao", "/influencer",
+  ...LOOK_PAGES.map((page) => page.href), "/juntar-videos", "/radio",
+];
 
 function initials(name?: string | null, email?: string | null) {
   const source = name?.trim() || email || "?";
@@ -149,6 +160,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ] : memberNav(true, radarOpen ? radarItem : null);
   const mobileItems = [...NAV.slice(0, 2), LOOKS_MOBILE, ...NAV.slice(2)];
 
+  // Abas Pessoal/Trabalho do menu lateral. Sem layout salvo, Trabalho mostra todas as ferramentas
+  // (o comportamento de antes) e Pessoal começa com o fluxo de criação; Organizar permite trocar.
+  const [space, setSpace] = useSidebarSpace();
+  const [savedLayout, setSavedLayout] = useState<SidebarLayout | null>(null);
+  const [organizerOpen, setOrganizerOpen] = useState(false);
+  useEffect(() => { setSavedLayout(readSavedSidebarLayout()); }, []);
+  const baseLayout = savedLayout ?? buildDefaultSidebarLayout(items.map((item) => item.href), PERSONAL_DEFAULT_HREFS);
+  const visibleItems = items.filter((item) => baseLayout[space].includes(item.href));
+  const toggleToolInSpace = (targetSpace: SidebarSpace, href: string) => {
+    const next: SidebarLayout = { pessoal: [...baseLayout.pessoal], trabalho: [...baseLayout.trabalho] };
+    next[targetSpace] = next[targetSpace].includes(href)
+      ? next[targetSpace].filter((entry) => entry !== href)
+      : [...next[targetSpace], href];
+    setSavedLayout(next);
+    saveSidebarLayout(next);
+  };
+  const resetSidebarLayout = () => {
+    clearSavedSidebarLayout();
+    setSavedLayout(null);
+  };
+
   return (
     <div data-app-shell={user ? "" : undefined} className={cn(user && "flex min-h-dvh bg-canvas")}>
       {user ? <aside
@@ -165,12 +197,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {!compact && <QuickSignOut />}
         </div>
 
+        {!compact && (
+          <div className="mb-2 mt-1 w-full shrink-0">
+            <div role="tablist" aria-label="Abas do menu lateral" className="grid grid-cols-2 gap-1 rounded-2xl border border-sidebar-border bg-background/70 p-1">
+              {SIDEBAR_SPACES.map((key) => {
+                const active = space === key;
+                const SpaceIcon = key === "pessoal" ? UserRound : Briefcase;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-label={`Aba ${SIDEBAR_SPACE_LABELS[key]}`}
+                    onClick={() => setSpace(key)}
+                    className={cn(
+                      "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl text-[13px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "bg-gradient-to-br from-[#8b5cf6] to-[#7b3fe4] text-white shadow-[0_8px_18px_-10px_#7b3fe4]"
+                        : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+                    )}
+                  >
+                    <SpaceIcon className="size-3.5 shrink-0" />
+                    {SIDEBAR_SPACE_LABELS[key]}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex items-center justify-between px-1">
+              <span className="text-[11px] text-muted-foreground/80">{visibleItems.length} {visibleItems.length === 1 ? "ferramenta" : "ferramentas"}</span>
+              <button
+                type="button"
+                onClick={() => setOrganizerOpen(true)}
+                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+              >
+                <Settings2 className="size-3" />Organizar
+              </button>
+            </div>
+          </div>
+        )}
+
 
         <div className="scrollbar-thin min-h-0 w-full flex-1 overflow-y-auto">
         <nav aria-label="Main navigation" className="flex w-full flex-col gap-0.5">
-          {items.map((item, index) => {
+          {visibleItems.map((item, index) => {
             const active = item.match(pathname);
-            const prev = items[index - 1];
+            const prev = visibleItems[index - 1];
             const header = !compact && item.group && item.group !== prev?.group ? (
               <p key={`g-${item.group}`} data-no-translate className="mb-1.5 mt-5 px-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70 first:mt-1">{item.group}</p>
             ) : null;
@@ -270,7 +342,74 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav> : null}
 
       {user ? <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} /> : null}
+      {user ? (
+        <SidebarOrganizer
+          open={organizerOpen}
+          onOpenChange={setOrganizerOpen}
+          items={items}
+          layout={baseLayout}
+          onToggle={toggleToolInSpace}
+          onReset={resetSidebarLayout}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** Escolhe em quais abas cada ferramenta do menu aparece. A preferência fica só neste navegador. */
+function SidebarOrganizer({ open, onOpenChange, items, layout, onToggle, onReset }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  items: NavItem[];
+  layout: SidebarLayout;
+  onToggle: (space: SidebarSpace, href: string) => void;
+  onReset: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md gap-4">
+        <DialogHeader>
+          <DialogTitle>Organizar abas</DialogTitle>
+          <DialogDescription>
+            Escolha em quais abas cada ferramenta aparece no menu lateral. As escolhas ficam salvas neste navegador.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="scrollbar-thin max-h-[52vh] space-y-0.5 overflow-y-auto pr-1">
+          {items.map((item) => (
+            <div key={item.href} className="flex items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-accent/60">
+              <item.icon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-sm">{item.label}</span>
+              {SIDEBAR_SPACES.map((key) => {
+                const checked = layout[key].includes(item.href);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={checked}
+                    aria-label={`${item.label} em ${SIDEBAR_SPACE_LABELS[key]}`}
+                    onClick={() => onToggle(key, item.href)}
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      checked
+                        ? "border-transparent bg-[#7b3fe4] text-white"
+                        : "border-border text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {SIDEBAR_SPACE_LABELS[key]}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <DialogFooter className="gap-2 sm:justify-between">
+          <Button type="button" variant="ghost" size="sm" onClick={onReset} className="text-muted-foreground">
+            <RotateCcw className="size-3.5" />Restaurar padrão
+          </Button>
+          <Button type="button" size="sm" onClick={() => onOpenChange(false)}>Concluir</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
